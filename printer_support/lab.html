@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RPA - agent automation · KV804 lab</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f0f4fa;color:#17283f;font:16px/1.55 system-ui,sans-serif}main{max-width:870px;margin:48px auto;padding:0 22px}h1{font-size:32px;margin:0}h2{font-size:22px;margin:0 0 12px}.muted{color:#56677d}section{margin-top:24px;padding:25px;background:white;border:1px solid #dce4ef;border-radius:16px}.tag{display:inline-block;border-radius:6px;background:#e0f0ea;color:#1c6650;padding:4px 10px;font-size:13px}.row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}input[type=text]{width:100%;padding:12px;border:1px solid #b9c8dc;border-radius:8px;font:inherit;margin:8px 0 14px}button{padding:12px 18px;border:0;border-radius:8px;background:#165bc7;color:white;font:600 15px system-ui;cursor:pointer}button.secondary{background:#e6ecf5;color:#243c5c}button.danger{background:#ac3434}button:disabled{opacity:.45;cursor:default}label{display:block}#status{font-weight:700;font-size:24px}#error{color:#ac3434;white-space:pre-wrap}#meta{font-size:13px;overflow-wrap:anywhere}#done{color:#17604a;font-weight:600}.steps{color:#53657d;font-size:14px}.check{margin:12px 0 18px}footer{font-size:13px;margin:20px 0;color:#56677d}[hidden]{display:none!important}
+</style>
+<main>
+<span class="tag">KV804 USB · Windows lab · v0.1.14</span>
+<h1>RPA - agent automation</h1>
+<p class="muted">Kiểm tra, cài driver khi thiếu và in thử trong một job.</p>
+<section><h2>Máy thực thi</h2><p>Worker <b>__WORKER_ID__</b> xử lý máy in <b>KV804 / USB001</b> cắm vào chính máy Windows này.</p><p class="muted">Cắm USB, bật nguồn và chuẩn bị giấy. Giữ cửa sổ PowerShell đang chạy. Kết nối UltraViewer chưa chuyển job sang một máy khách khác.</p></section>
+<section id="startPanel"><h2>Bắt đầu phiên kiểm tra</h2>
+<label for="conversation">Mã phiên hỗ trợ</label><input id="conversation" type="text" maxlength="160">
+<label class="check"><input id="consent" type="checkbox"> Tôi đồng ý cho job kiểm tra, cài driver nếu thiếu và in một trang thử trên máy này.</label>
+<button id="start">Chạy job KV804</button><p class="steps">Kiểm tra Windows → Cài nếu thiếu → In thử → Xác nhận giấy</p></section>
+<section id="jobPanel" hidden><div id="status">Đang chờ</div><p id="message"></p><p id="meta" class="muted"></p>
+<div id="paper" hidden><p>Giấy đã ra đúng máy KV804 và nội dung đọc được chưa?</p><div class="row"><button id="yes">Có, bản in đúng</button><button id="no" class="secondary">Chưa ra / bản in sai</button></div></div>
+<div id="physical" hidden><p id="action"></p><button id="resume">Tôi đã thực hiện, tiếp tục</button></div>
+<p id="done" hidden>Hoàn tất. Đã ghi nhận xác nhận giấy thực tế cho job này.</p>
+<div class="row"><button id="cancel" class="secondary">Dừng job</button><button id="new" class="secondary" hidden>Tạo phiên kiểm tra mới</button></div>
+<p class="muted">Tạo phiên mới có thể gửi thêm một trang thử. Job hiện tại không tự gửi lại khi kết quả gửi in chưa rõ.</p></section>
+<p id="error" role="alert"></p>
+<footer>Màn hình vận hành lab. API cho ElevenLabs sử dụng token riêng và phiên đã gắn với worker.</footer>
+</main>
+<script>
+'use strict';
+const key='__LAB_KEY__', $=id=>document.getElementById(id);
+const storage='kv804-agent-lab-v014';
+const labels={QUEUED:'Đang chờ worker',CONNECTING:'Kết nối worker',CHECKING_APP:'Kiểm tra công cụ',CHECKING_PRINTER:'Kiểm tra máy in Windows',INSTALLING_DRIVER:'Đang cài driver KV804',PRINTING:'Đang gửi in thử',WAITING_PRINT_CONFIRMATION:'Chờ xác nhận giấy',WAITING_CUSTOMER_ACTION:'Cần thao tác tại máy',COMPLETED:'Hoàn tất',NEED_HUMAN:'Cần chuyên viên kiểm tra',FAILED:'Job thất bại',CANCELLED:'Đã dừng'};
+let saved=null,job=null,busy=false;
+try{saved=JSON.parse(localStorage.getItem(storage));}catch{}
+function fresh(){saved={conversation_id:'lab-'+crypto.randomUUID(),idempotency_key:crypto.randomUUID(),job_id:null};job=null;localStorage.setItem(storage,JSON.stringify(saved));$('conversation').value=saved.conversation_id;$('consent').checked=false;$('startPanel').hidden=false;$('jobPanel').hidden=true;}
+async function api(path,body){const r=await fetch('/lab/'+path,{method:'POST',headers:{'Content-Type':'application/json','X-Lab-Key':key},body:JSON.stringify(body)});const data=await r.json();if(!r.ok)throw Error(data.error||'Lỗi API');return data;}
+function display(data){job=data;saved.job_id=data.job_id;localStorage.setItem(storage,JSON.stringify(saved));$('startPanel').hidden=true;$('jobPanel').hidden=false;$('status').textContent=labels[data.status]||data.status;$('message').textContent=data.message||'';$('meta').textContent=data.job_id+' · '+data.status+' · Máy thực thi: Windows hiện tại';$('paper').hidden=data.status!=='WAITING_PRINT_CONFIRMATION';$('physical').hidden=data.status!=='WAITING_CUSTOMER_ACTION';$('action').textContent=data.customer_action?.message||'';const terminal=['COMPLETED','NEED_HUMAN','FAILED','CANCELLED'].includes(data.status);$('cancel').hidden=terminal;$('cancel').disabled=data.cancel_requested;$('new').hidden=!terminal;$('done').hidden=!(data.status==='COMPLETED'&&data.physical_print_verified);}
+async function act(fn){if(busy)return;busy=true;document.querySelectorAll('button').forEach(b=>b.disabled=true);$('error').textContent='';try{display(await fn());}catch(e){$('error').textContent=e.message;}finally{busy=false;document.querySelectorAll('button').forEach(b=>b.disabled=false);if(job)$('cancel').disabled=job.cancel_requested;}}
+const body=()=>({job_id:saved.job_id,conversation_id:saved.conversation_id});
+$('start').onclick=()=>{if(!$('consent').checked){$('error').textContent='Vui lòng xác nhận đồng ý trước khi chạy.';return;}if(!saved.job_id){saved.conversation_id=$('conversation').value.trim();localStorage.setItem(storage,JSON.stringify(saved));}act(()=>api('start',{conversation_id:saved.conversation_id,idempotency_key:saved.idempotency_key,customer_consent:true}));};
+$('yes').onclick=()=>act(()=>api('confirm',{...body(),printed_correctly:true}));
+$('no').onclick=()=>act(()=>api('confirm',{...body(),printed_correctly:false}));
+$('resume').onclick=()=>act(()=>api('resume',{...body(),action_code:job.customer_action.code,customer_done:true}));
+$('cancel').onclick=()=>act(()=>api('cancel',body()));
+$('new').onclick=fresh;
+if(!saved?.conversation_id||!saved?.idempotency_key)fresh();else{$('conversation').value=saved.conversation_id;}
+async function poll(){if(saved.job_id&&!busy){try{display(await api('status',body()));$('error').textContent='';}catch(e){$('error').textContent=e.message+' — giữ PowerShell chạy; tải lại trang nếu vừa khởi động lại launcher.';}}setTimeout(poll,1500);}
+poll();
+</script>
+</html>

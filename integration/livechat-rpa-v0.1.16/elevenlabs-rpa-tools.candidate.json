@@ -1,0 +1,618 @@
+[
+  {
+    "tool_config": {
+      "type": "webhook",
+      "name": "capture_remote_access",
+      "description": "Create one temporary remote-access session from the credentials the customer explicitly supplied for this chat. Call only during eligible RETAIL printer RPA intake, with explicit remote-access permission and both exact credential fields. Do not call for a genuine human/callback request, inferred credentials or missing fields. This call records access only: it does not connect, install or print. The result contains only an opaque reference. Never describe capture as a successful connection. Do not retry on the same turn after a failure or overwrite the captured credentials.",
+      "response_timeout_secs": 20,
+      "disable_interruptions": true,
+      "api_schema": {
+        "url": "https://REPLACE_WITH_YOUR_HTTPS_API/v1/remote-access/capture",
+        "method": "POST",
+        "path_params_schema": {},
+        "query_params_schema": null,
+        "request_body_schema": {
+          "type": "object",
+          "description": "Transient credentials supplied by this customer only; backend response never echoes them.",
+          "properties": {
+            "conversation_id": {
+              "type": "string",
+              "description": "Bind to the immutable ElevenLabs conversation ID. Never extract or guess it from customer text.",
+              "dynamic_variable": "system__conversation_id"
+            },
+            "ultraviewer_id": {
+              "type": "string",
+              "description": "Exact UltraViewer ID explicitly supplied by the customer in this conversation. String of 6-15 ASCII digits; preserve leading zeroes. Remove only visual spaces separating digit groups. Never use the local worker ID or a previous customer ID."
+            },
+            "ultraviewer_password": {
+              "type": "string",
+              "description": "Exact UltraViewer password explicitly supplied by the customer for this session. Preserve case and characters. Never guess, generate, reuse another customer password, or repeat it to the customer."
+            },
+            "customer_consent": {
+              "type": "boolean",
+              "description": "Native true only after the customer explicitly requests or permits connection to their computer through the supplied UltraViewer session. This is access consent, not permission to install or print."
+            }
+          },
+          "required": [
+            "conversation_id",
+            "ultraviewer_id",
+            "ultraviewer_password",
+            "customer_consent"
+          ]
+        },
+        "request_headers": {
+          "Authorization": {
+            "secret_id": "REPLACE_WITH_CAPTURE_BEARER_SECRET_ID"
+          },
+          "Content-Type": "application/json"
+        }
+      },
+      "assignments": [
+        {
+          "dynamic_variable": "rpa_session_ref",
+          "value_path": "remote_session_ref"
+        },
+        {
+          "dynamic_variable": "support_conversation_id",
+          "value_path": "conversation_id"
+        },
+        {
+          "dynamic_variable": "rpa_access_captured",
+          "value_path": "rpa_access_captured"
+        }
+      ],
+      "dynamic_variables": {
+        "dynamic_variable_placeholders": {}
+      }
+    }
+  },
+  {
+    "tool_config": {
+      "type": "webhook",
+      "name": "prepare_printer_rpa",
+      "description": "Read-only remote execution preflight; never install or print. Local mode and missing/unvalidated remote executor return UNAVAILABLE.",
+      "response_timeout_secs": 20,
+      "api_schema": {
+        "url": "https://REPLACE_WITH_YOUR_HTTPS_API/v1/rpa/prepare",
+        "method": "POST",
+        "path_params_schema": {},
+        "query_params_schema": null,
+        "request_body_schema": {
+          "type": "object",
+          "description": "No credentials or executable paths.",
+          "properties": {
+            "conversation_id": {
+              "type": "string",
+              "description": "Trusted support conversation ID from channel middleware.",
+              "dynamic_variable": "support_conversation_id"
+            },
+            "printer_type": {
+              "type": "string",
+              "description": "RECEIPT only for this pilot. Allowed values: RECEIPT."
+            },
+            "printer_model": {
+              "type": "string",
+              "description": "Confirmed KV804 only.",
+              "dynamic_variable": "rpa_printer_model"
+            },
+            "connection_type": {
+              "type": "string",
+              "description": "Confirmed USB.",
+              "dynamic_variable": "rpa_connection_type"
+            },
+            "platform": {
+              "type": "string",
+              "description": "Customer-confirmed WINDOWS; backend still checks supported remote profile.",
+              "dynamic_variable": "rpa_platform"
+            },
+            "windows_version": {
+              "type": "string",
+              "description": "Confirmed WINDOWS_11_X64; UNKNOWN/OTHER cannot start this pilot.",
+              "dynamic_variable": "rpa_windows_version"
+            },
+            "customer_consent": {
+              "type": "boolean",
+              "description": "Explicit consent to automated install/check and one test page.",
+              "dynamic_variable": "rpa_customer_consent"
+            },
+            "app_installed_hint": {
+              "type": "string",
+              "description": "Customer answer YES/NO/UNKNOWN; worker probes actual app.",
+              "dynamic_variable": "rpa_app_installed_hint"
+            }
+          },
+          "required": [
+            "conversation_id",
+            "printer_type",
+            "printer_model",
+            "connection_type",
+            "platform",
+            "windows_version",
+            "customer_consent",
+            "app_installed_hint"
+          ]
+        },
+        "request_headers": {
+          "Authorization": {
+            "secret_id": "REPLACE_WITH_AGENT_BEARER_SECRET_ID"
+          },
+          "Content-Type": "application/json"
+        }
+      },
+      "assignments": [
+        {
+          "dynamic_variable": "rpa_remote_ready",
+          "value_path": "rpa_remote_ready"
+        },
+        {
+          "dynamic_variable": "rpa_readiness",
+          "value_path": "rpa_readiness"
+        },
+        {
+          "dynamic_variable": "rpa_session_ref",
+          "value_path": "rpa_session_ref"
+        },
+        {
+          "dynamic_variable": "rpa_request_key",
+          "value_path": "rpa_request_key"
+        },
+        {
+          "dynamic_variable": "rpa_app_installed_hint",
+          "value_path": "rpa_app_installed_hint"
+        },
+        {
+          "dynamic_variable": "rpa_reason_code",
+          "value_path": "rpa_reason_code"
+        },
+        {
+          "dynamic_variable": "rpa_execution_mode",
+          "value_path": "execution_mode"
+        },
+        {
+          "dynamic_variable": "rpa_execution_scope",
+          "value_path": "execution_scope"
+        }
+      ],
+      "dynamic_variables": {
+        "dynamic_variable_placeholders": {}
+      }
+    }
+  },
+  {
+    "tool_config": {
+      "type": "webhook",
+      "name": "start_printer_support",
+      "description": "Start a printer support job only after secure intake, consent and capability gates have passed.",
+      "api_schema": {
+        "url": "https://REPLACE_WITH_YOUR_HTTPS_API/v1/jobs",
+        "method": "POST",
+        "path_params_schema": {},
+        "query_params_schema": null,
+        "request_body_schema": {
+          "type": "object",
+          "description": "Validated request. No credential fields allowed.",
+          "properties": {
+            "conversation_id": {
+              "type": "string",
+              "description": "Trusted conversation identifier supplied by integration middleware.",
+              "dynamic_variable": "support_conversation_id"
+            },
+            "remote_session_ref": {
+              "type": "string",
+              "description": "Reference returned by secure intake. Never use a password here.",
+              "dynamic_variable": "rpa_session_ref"
+            },
+            "idempotency_key": {
+              "type": "string",
+              "description": "Stable key for this support request; never change on a repeated call.",
+              "dynamic_variable": "rpa_request_key"
+            },
+            "printer_type": {
+              "type": "string",
+              "description": "RECEIPT only. A valid prepare response is required; do not bypass prepare or retry with a new key."
+            },
+            "app_installed_hint": {
+              "type": "string",
+              "description": "Customer's answer; worker independently checks the actual app. Allowed values: YES, NO, UNKNOWN.",
+              "dynamic_variable": "rpa_app_installed_hint"
+            }
+          },
+          "required": [
+            "conversation_id",
+            "remote_session_ref",
+            "idempotency_key",
+            "printer_type",
+            "app_installed_hint"
+          ]
+        },
+        "request_headers": {
+          "Authorization": {
+            "secret_id": "REPLACE_WITH_AGENT_BEARER_SECRET_ID"
+          },
+          "Content-Type": "application/json"
+        }
+      },
+      "response_timeout_secs": 20,
+      "assignments": [
+        {
+          "dynamic_variable": "rpa_job_id",
+          "value_path": "job_id"
+        },
+        {
+          "dynamic_variable": "rpa_job_status",
+          "value_path": "status"
+        },
+        {
+          "dynamic_variable": "rpa_execution_mode",
+          "value_path": "execution_mode"
+        },
+        {
+          "dynamic_variable": "rpa_execution_scope",
+          "value_path": "execution_scope"
+        },
+        {
+          "dynamic_variable": "rpa_physical_print_verified",
+          "value_path": "physical_print_verified"
+        },
+        {
+          "dynamic_variable": "rpa_cancel_requested",
+          "value_path": "cancel_requested"
+        },
+        {
+          "dynamic_variable": "rpa_customer_action_code",
+          "value_path": "customer_action.code"
+        },
+        {
+          "dynamic_variable": "rpa_customer_action_message",
+          "value_path": "customer_action.message"
+        },
+        {
+          "dynamic_variable": "rpa_reason_code",
+          "value_path": "reason_code"
+        }
+      ],
+      "dynamic_variables": {
+        "dynamic_variable_placeholders": {}
+      }
+    }
+  },
+  {
+    "tool_config": {
+      "type": "webhook",
+      "name": "get_printer_support_status",
+      "description": "Read the current job state. Do not interpret QUEUED or a successful HTTP response as hardware success.",
+      "api_schema": {
+        "url": "https://REPLACE_WITH_YOUR_HTTPS_API/v1/jobs/{job_id}",
+        "method": "GET",
+        "path_params_schema": {
+          "job_id": {
+            "type": "string",
+            "description": "Opaque job id returned by start tool.",
+            "dynamic_variable": "rpa_job_id"
+          }
+        },
+        "query_params_schema": {
+          "type": "object",
+          "properties": {
+            "conversation_id": {
+              "type": "string",
+              "description": "Trusted conversation identifier supplied by integration middleware.",
+              "dynamic_variable": "support_conversation_id"
+            }
+          },
+          "required": [
+            "conversation_id"
+          ]
+        },
+        "request_body_schema": null,
+        "request_headers": {
+          "Authorization": {
+            "secret_id": "REPLACE_WITH_AGENT_BEARER_SECRET_ID"
+          },
+          "Content-Type": "application/json"
+        }
+      },
+      "response_timeout_secs": 20,
+      "assignments": [
+        {
+          "dynamic_variable": "rpa_job_id",
+          "value_path": "job_id"
+        },
+        {
+          "dynamic_variable": "rpa_job_status",
+          "value_path": "status"
+        },
+        {
+          "dynamic_variable": "rpa_execution_mode",
+          "value_path": "execution_mode"
+        },
+        {
+          "dynamic_variable": "rpa_execution_scope",
+          "value_path": "execution_scope"
+        },
+        {
+          "dynamic_variable": "rpa_physical_print_verified",
+          "value_path": "physical_print_verified"
+        },
+        {
+          "dynamic_variable": "rpa_cancel_requested",
+          "value_path": "cancel_requested"
+        },
+        {
+          "dynamic_variable": "rpa_customer_action_code",
+          "value_path": "customer_action.code"
+        },
+        {
+          "dynamic_variable": "rpa_customer_action_message",
+          "value_path": "customer_action.message"
+        },
+        {
+          "dynamic_variable": "rpa_reason_code",
+          "value_path": "reason_code"
+        }
+      ],
+      "dynamic_variables": {
+        "dynamic_variable_placeholders": {}
+      }
+    }
+  },
+  {
+    "tool_config": {
+      "type": "webhook",
+      "name": "resume_printer_support",
+      "description": "Resume the same job after the requested physical action or permission has been completed.",
+      "api_schema": {
+        "url": "https://REPLACE_WITH_YOUR_HTTPS_API/v1/jobs/{job_id}/resume",
+        "method": "POST",
+        "path_params_schema": {
+          "job_id": {
+            "type": "string",
+            "description": "Opaque job id returned by start tool.",
+            "dynamic_variable": "rpa_job_id"
+          }
+        },
+        "query_params_schema": null,
+        "request_body_schema": {
+          "type": "object",
+          "description": "Validated request. No credential fields allowed.",
+          "properties": {
+            "conversation_id": {
+              "type": "string",
+              "description": "Trusted conversation identifier supplied by integration middleware.",
+              "dynamic_variable": "support_conversation_id"
+            },
+            "action_code": {
+              "type": "string",
+              "description": "Exact customer_action.code returned by the job. Allowed values: RECONNECT_USB, ADMIN_APPROVAL.",
+              "dynamic_variable": "rpa_customer_action_code"
+            },
+            "customer_done": {
+              "type": "boolean",
+              "description": "True only after the customer explicitly confirms the requested action."
+            }
+          },
+          "required": [
+            "conversation_id",
+            "action_code",
+            "customer_done"
+          ]
+        },
+        "request_headers": {
+          "Authorization": {
+            "secret_id": "REPLACE_WITH_AGENT_BEARER_SECRET_ID"
+          },
+          "Content-Type": "application/json"
+        }
+      },
+      "response_timeout_secs": 20,
+      "assignments": [
+        {
+          "dynamic_variable": "rpa_job_id",
+          "value_path": "job_id"
+        },
+        {
+          "dynamic_variable": "rpa_job_status",
+          "value_path": "status"
+        },
+        {
+          "dynamic_variable": "rpa_execution_mode",
+          "value_path": "execution_mode"
+        },
+        {
+          "dynamic_variable": "rpa_execution_scope",
+          "value_path": "execution_scope"
+        },
+        {
+          "dynamic_variable": "rpa_physical_print_verified",
+          "value_path": "physical_print_verified"
+        },
+        {
+          "dynamic_variable": "rpa_cancel_requested",
+          "value_path": "cancel_requested"
+        },
+        {
+          "dynamic_variable": "rpa_customer_action_code",
+          "value_path": "customer_action.code"
+        },
+        {
+          "dynamic_variable": "rpa_customer_action_message",
+          "value_path": "customer_action.message"
+        },
+        {
+          "dynamic_variable": "rpa_reason_code",
+          "value_path": "reason_code"
+        }
+      ],
+      "dynamic_variables": {
+        "dynamic_variable_placeholders": {}
+      }
+    }
+  },
+  {
+    "tool_config": {
+      "type": "webhook",
+      "name": "cancel_printer_support",
+      "description": "Request cancellation. Running critical actions finish at a safe boundary; cancel_requested is not yet cancelled.",
+      "api_schema": {
+        "url": "https://REPLACE_WITH_YOUR_HTTPS_API/v1/jobs/{job_id}/cancel",
+        "method": "POST",
+        "path_params_schema": {
+          "job_id": {
+            "type": "string",
+            "description": "Opaque job id returned by start tool.",
+            "dynamic_variable": "rpa_job_id"
+          }
+        },
+        "query_params_schema": null,
+        "request_body_schema": {
+          "type": "object",
+          "description": "Validated request. No credential fields allowed.",
+          "properties": {
+            "conversation_id": {
+              "type": "string",
+              "description": "Trusted conversation identifier supplied by integration middleware.",
+              "dynamic_variable": "support_conversation_id"
+            }
+          },
+          "required": [
+            "conversation_id"
+          ]
+        },
+        "request_headers": {
+          "Authorization": {
+            "secret_id": "REPLACE_WITH_AGENT_BEARER_SECRET_ID"
+          },
+          "Content-Type": "application/json"
+        }
+      },
+      "response_timeout_secs": 20,
+      "assignments": [
+        {
+          "dynamic_variable": "rpa_job_id",
+          "value_path": "job_id"
+        },
+        {
+          "dynamic_variable": "rpa_job_status",
+          "value_path": "status"
+        },
+        {
+          "dynamic_variable": "rpa_execution_mode",
+          "value_path": "execution_mode"
+        },
+        {
+          "dynamic_variable": "rpa_execution_scope",
+          "value_path": "execution_scope"
+        },
+        {
+          "dynamic_variable": "rpa_physical_print_verified",
+          "value_path": "physical_print_verified"
+        },
+        {
+          "dynamic_variable": "rpa_cancel_requested",
+          "value_path": "cancel_requested"
+        },
+        {
+          "dynamic_variable": "rpa_customer_action_code",
+          "value_path": "customer_action.code"
+        },
+        {
+          "dynamic_variable": "rpa_customer_action_message",
+          "value_path": "customer_action.message"
+        },
+        {
+          "dynamic_variable": "rpa_reason_code",
+          "value_path": "reason_code"
+        }
+      ],
+      "dynamic_variables": {
+        "dynamic_variable_placeholders": {}
+      }
+    }
+  },
+  {
+    "tool_config": {
+      "type": "webhook",
+      "name": "confirm_printer_test",
+      "description": "Record the customer's print result only in WAITING_PRINT_CONFIRMATION. A failed print requires human follow-up.",
+      "api_schema": {
+        "url": "https://REPLACE_WITH_YOUR_HTTPS_API/v1/jobs/{job_id}/confirm-print",
+        "method": "POST",
+        "path_params_schema": {
+          "job_id": {
+            "type": "string",
+            "description": "Opaque job id returned by start tool.",
+            "dynamic_variable": "rpa_job_id"
+          }
+        },
+        "query_params_schema": null,
+        "request_body_schema": {
+          "type": "object",
+          "description": "Validated request. No credential fields allowed.",
+          "properties": {
+            "conversation_id": {
+              "type": "string",
+              "description": "Trusted conversation identifier supplied by integration middleware.",
+              "dynamic_variable": "support_conversation_id"
+            },
+            "printed_correctly": {
+              "type": "boolean",
+              "description": "Customer explicitly confirms correct physical output from the intended printer; never infer from a print job disappearing."
+            }
+          },
+          "required": [
+            "conversation_id",
+            "printed_correctly"
+          ]
+        },
+        "request_headers": {
+          "Authorization": {
+            "secret_id": "REPLACE_WITH_AGENT_BEARER_SECRET_ID"
+          },
+          "Content-Type": "application/json"
+        }
+      },
+      "response_timeout_secs": 20,
+      "assignments": [
+        {
+          "dynamic_variable": "rpa_job_id",
+          "value_path": "job_id"
+        },
+        {
+          "dynamic_variable": "rpa_job_status",
+          "value_path": "status"
+        },
+        {
+          "dynamic_variable": "rpa_execution_mode",
+          "value_path": "execution_mode"
+        },
+        {
+          "dynamic_variable": "rpa_execution_scope",
+          "value_path": "execution_scope"
+        },
+        {
+          "dynamic_variable": "rpa_physical_print_verified",
+          "value_path": "physical_print_verified"
+        },
+        {
+          "dynamic_variable": "rpa_cancel_requested",
+          "value_path": "cancel_requested"
+        },
+        {
+          "dynamic_variable": "rpa_customer_action_code",
+          "value_path": "customer_action.code"
+        },
+        {
+          "dynamic_variable": "rpa_customer_action_message",
+          "value_path": "customer_action.message"
+        },
+        {
+          "dynamic_variable": "rpa_reason_code",
+          "value_path": "reason_code"
+        }
+      ],
+      "dynamic_variables": {
+        "dynamic_variable_placeholders": {}
+      }
+    }
+  }
+]

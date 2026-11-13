@@ -1,0 +1,29 @@
+# Virtual environments
+.venv/
+.venv-executor/
+venv/
+ENV/
+
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Database & runtime files
+*.sqlite3
+*.db
+runtime/
+*.log
+
+# Windows thumbnail & system
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# IDE & Editor configs
+.vscode/
+.idea/
+*.swp
+*.swo

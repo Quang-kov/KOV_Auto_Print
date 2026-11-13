@@ -1,0 +1,39 @@
+{
+  "version": "0.1.15",
+  "source_file": "json_live_chat_kĩ thuật.txt",
+  "source_sha256": "fe9f08d8c060b3e7a7cf9f7af039a7f9c2bd049ce1e8fcdbf5a0e1bcef3e2a81",
+  "source_nodes": 35,
+  "source_edges": 97,
+  "candidate_nodes": 44,
+  "candidate_edges": 124,
+  "changed_existing_nodes": [
+    "node_01kta18gx3e04anw6s832zwhqr",
+    "node_01kta1enzne04anw8h2q2pkwka",
+    "node_01kta1q27de04anwashf654fhw"
+  ],
+  "remote_executor_runtime_validated": false,
+  "elevenlabs_runtime_validated": false,
+  "base_prompt_included_in_upload": false,
+  "credentials_persisted_in_uploaded_update_state": false,
+  "pilot_enabled_default": false,
+  "preexisting_stale_edge_order_references": [
+    {
+      "node_id": "node_01kta1ajvfe04anw7c77zn2e2n",
+      "node_label": "TEMPLATE_API_ROUTER",
+      "edge_id": "edge_01m0w7q7sfe0b8zdxed3s290jm",
+      "actual_source": "node_01kta18gx3e04anw6s832zwhqr"
+    },
+    {
+      "node_id": "node_01kta1enzne04anw8h2q2pkwka",
+      "node_label": "TECHNICAL",
+      "edge_id": "edge_01m0w7rbqse2crzjjakk8rp84a",
+      "actual_source": "node_01kta18gx3e04anw6s832zwhqr"
+    },
+    {
+      "node_id": "node_01kzdcv4wbeg68h76ed41gvcvk",
+      "node_label": "AGENT_TRANSFER_GATE",
+      "edge_id": "edge_01m0w8wfsye8g9mezc9thqrw66",
+      "actual_source": "node_01kta18gx3e04anw6s832zwhqr"
+    }
+  ]
+}

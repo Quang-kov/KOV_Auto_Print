@@ -1,0 +1,9 @@
+{
+  "printer_remote_enabled": {"type":"boolean","default":false,"owner":"trusted backend; enable only for controlled pilot"},
+  "printer_worker_ready": {"type":"boolean","default":false,"owner":"trusted backend; reflects tested desktop availability"},
+  "support_conversation_id": {"type":"string","default":"","owner":"integration middleware"},
+  "remote_session_ref": {"type":"string","default":"","owner":"secure intake middleware"},
+  "printer_request_key": {"type":"string","default":"","owner":"middleware; stable for one support request"},
+  "printer_job_id": {"type":"string","default":"","owner":"tool response assignment"},
+  "printer_job_status": {"type":"string","default":"","owner":"tool response assignment"}
+}

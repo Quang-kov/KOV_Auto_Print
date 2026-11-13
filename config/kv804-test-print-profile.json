@@ -1,0 +1,55 @@
+{
+  "profile_version": "0.1.12",
+  "scope": "reviewed_v011_local_windows_11_x64_kv804_usb_lab_only",
+  "approved_install_report_canonical_sha256": "82d0b4efcc8cde47d273fa2095fbfe996873dea34f31622818c0b4f585ec811f",
+  "previous_runner_version": "0.1.11",
+  "previous_profile_sha256": "e06c332a877c417891df41bce5ed1c2dedb1ba8e5dec971542e0f9a562fedfd5",
+  "exe_sha256": "738e4cd0d030b0e1b75c36738d94aa4f8d0ee0ee440626656ab92f1888ac1b08",
+  "identity": {
+    "pid": 5708,
+    "creation_filetime": 134357490485912757,
+    "window_handle": 1377662,
+    "exe_sha256": "738e4cd0d030b0e1b75c36738d94aa4f8d0ee0ee440626656ab92f1888ac1b08"
+  },
+  "expected_port": "USB001",
+  "queue": {
+    "Name": "KV804",
+    "DriverName": "KV804",
+    "PortName": "USB001",
+    "PrinterStatus": 0
+  },
+  "usb_devices": [
+    {
+      "instance_sha256": "efdf343e4825c562adaaf477cc4bf5fd6b0b00234bac236278605612989a33c2",
+      "status": "OK"
+    }
+  ],
+  "dialog": {
+    "window_class": "#32770",
+    "titles": [
+      "POS Printer Driver V8.204"
+    ],
+    "texts": [
+      "Succeed !\nDo you want to printing test page?"
+    ],
+    "buttons": [
+      {
+        "id": 6,
+        "kind": "Button",
+        "labels": [
+          "Yes"
+        ]
+      },
+      {
+        "id": 7,
+        "kind": "Button",
+        "labels": [
+          "No"
+        ]
+      }
+    ]
+  },
+  "observed_dialog_handle": 460696,
+  "physical_print_verified": false,
+  "print_dialog_click_windows_validated": false
+}

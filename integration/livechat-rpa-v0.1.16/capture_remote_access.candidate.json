@@ -1,0 +1,67 @@
+{
+  "tool_config": {
+    "type": "webhook",
+    "name": "capture_remote_access",
+    "description": "Create one temporary remote-access session from the credentials the customer explicitly supplied for this chat. Call only during eligible RETAIL printer RPA intake, with explicit remote-access permission and both exact credential fields. Do not call for a genuine human/callback request, inferred credentials or missing fields. This call records access only: it does not connect, install or print. The result contains only an opaque reference. Never describe capture as a successful connection. Do not retry on the same turn after a failure or overwrite the captured credentials.",
+    "response_timeout_secs": 20,
+    "disable_interruptions": true,
+    "api_schema": {
+      "url": "https://REPLACE_WITH_YOUR_HTTPS_API/v1/remote-access/capture",
+      "method": "POST",
+      "path_params_schema": {},
+      "query_params_schema": null,
+      "request_body_schema": {
+        "type": "object",
+        "description": "Transient credentials supplied by this customer only; backend response never echoes them.",
+        "properties": {
+          "conversation_id": {
+            "type": "string",
+            "description": "Bind to the immutable ElevenLabs conversation ID. Never extract or guess it from customer text.",
+            "dynamic_variable": "system__conversation_id"
+          },
+          "ultraviewer_id": {
+            "type": "string",
+            "description": "Exact UltraViewer ID explicitly supplied by the customer in this conversation. String of 6-15 ASCII digits; preserve leading zeroes. Remove only visual spaces separating digit groups. Never use the local worker ID or a previous customer ID."
+          },
+          "ultraviewer_password": {
+            "type": "string",
+            "description": "Exact UltraViewer password explicitly supplied by the customer for this session. Preserve case and characters. Never guess, generate, reuse another customer password, or repeat it to the customer."
+          },
+          "customer_consent": {
+            "type": "boolean",
+            "description": "Native true only after the customer explicitly requests or permits connection to their computer through the supplied UltraViewer session. This is access consent, not permission to install or print."
+          }
+        },
+        "required": [
+          "conversation_id",
+          "ultraviewer_id",
+          "ultraviewer_password",
+          "customer_consent"
+        ]
+      },
+      "request_headers": {
+        "Authorization": {
+          "secret_id": "REPLACE_WITH_CAPTURE_BEARER_SECRET_ID"
+        },
+        "Content-Type": "application/json"
+      }
+    },
+    "assignments": [
+      {
+        "dynamic_variable": "rpa_session_ref",
+        "value_path": "remote_session_ref"
+      },
+      {
+        "dynamic_variable": "support_conversation_id",
+        "value_path": "conversation_id"
+      },
+      {
+        "dynamic_variable": "rpa_access_captured",
+        "value_path": "rpa_access_captured"
+      }
+    ],
+    "dynamic_variables": {
+      "dynamic_variable_placeholders": {}
+    }
+  }
+}

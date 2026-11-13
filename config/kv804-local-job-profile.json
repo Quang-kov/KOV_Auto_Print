@@ -1,0 +1,15 @@
+{
+  "profile_version": "0.1.14",
+  "scope": "isolated_local_kv804_usb_lab",
+  "enabled": true,
+  "queue": {
+    "Name": "KV804",
+    "DriverName": "KV804",
+    "PortName": "USB001"
+  },
+  "usb_instance_sha256": "efdf343e4825c562adaaf477cc4bf5fd6b0b00234bac236278605612989a33c2",
+  "inner_exe_path": "C:\\POS Printer Driver V8.205\\POS Printer Driver V8.204.exe",
+  "combined_job_windows_runtime_validated": false,
+  "driver_install_components_windows_observed": true,
+  "physical_print_customer_confirmed_at": "2026-10-06T16:20:54+07:00"
+}

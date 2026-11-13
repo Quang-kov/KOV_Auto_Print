@@ -1,0 +1,663 @@
+{
+  "package": "kiotviet-printer-executor-mcp",
+  "version": "0.2.0",
+  "entry_point": "Start-Executor-MCP.ps1",
+  "instructions": "README_EXECUTOR_VI.txt",
+  "files": [
+    {
+      "path": "PROMPT_EXECUTOR_LAB.txt",
+      "bytes": 3089,
+      "sha256": "c6489c9d67ccb943d26521540d3161b10ebb398edb4bf960f67b1487e56e760a"
+    },
+    {
+      "path": "README_EXECUTOR_VI.txt",
+      "bytes": 9489,
+      "sha256": "c1e541d35981405c5f0e0036f97a77cfd11863cf74e9ab8c265cf850fcd97b1b"
+    },
+    {
+      "path": "Start-Executor-MCP.ps1",
+      "bytes": 3927,
+      "sha256": "56e5b0a9f1bc4d45c1e138240bfa073e217daae0d5bbbe1d881c3c9601bec236"
+    },
+    {
+      "path": "assets/kv804-driver/POS Printer Driver V8.204.exe",
+      "bytes": 3417088,
+      "sha256": "738e4cd0d030b0e1b75c36738d94aa4f8d0ee0ee440626656ab92f1888ac1b08"
+    },
+    {
+      "path": "assets/kv804-driver/Windows NT x86/KV804.DLL",
+      "bytes": 263776,
+      "sha256": "216a203afc6bacf9329be0740df728a1b408335632841a4ec05f916a2fc764b2"
+    },
+    {
+      "path": "assets/kv804-driver/Windows NT x86/KV804.GPD",
+      "bytes": 36723,
+      "sha256": "eadd2beb54a85b098df65d600792ce855135aa87f120c3c5e9caf07dd101b652"
+    },
+    {
+      "path": "assets/kv804-driver/Windows NT x86/KV804.ini",
+      "bytes": 42,
+      "sha256": "077dc50a98036bc0a75dc1d251a76235107cd8df2c0bb62aee5c0596c51f7c33"
+    },
+    {
+      "path": "assets/kv804-driver/Windows NT x86/KV804RES.dll",
+      "bytes": 1062496,
+      "sha256": "f3cf420489916388f569e28781f1991bcbe377700f0179e7fcfb8f4fa30026c6"
+    },
+    {
+      "path": "assets/kv804-driver/Windows NT x86/STDNAMES.GPD",
+      "bytes": 13477,
+      "sha256": "290109933e9e2a0649aec035e010022808c6656ae1b0c7e113bc8b14fb5268dd"
+    },
+    {
+      "path": "assets/kv804-driver/Windows NT x86/TTFSUB.GPD",
+      "bytes": 698,
+      "sha256": "21e931a8cafa74d97694c82ddd2a11184d971f85594372ae6740e33326aab075"
+    },
+    {
+      "path": "assets/kv804-driver/Windows NT x86/UNIDRV.DLL",
+      "bytes": 264704,
+      "sha256": "627226a1788b96f93613a8c58d0e7a613a7f23d3d096479caa7246c30e8290f1"
+    },
+    {
+      "path": "assets/kv804-driver/Windows NT x86/UNIDRV.HLP",
+      "bytes": 21225,
+      "sha256": "0c02b226be4e7397f8c98799e58b0a512515e462ccdaac04edc10e3e1091c011"
+    },
+    {
+      "path": "assets/kv804-driver/Windows NT x86/UNIDRVUI.DLL",
+      "bytes": 193024,
+      "sha256": "e19e280aa317923900759737ceec20547c6d13ee9951789154073f24eb29e94e"
+    },
+    {
+      "path": "assets/kv804-driver/Windows NT x86/UNIRES.DLL",
+      "bytes": 618496,
+      "sha256": "c1578c547259fc922892bdda2fef0bfc307b6745f422643e899c9c0329e06632"
+    },
+    {
+      "path": "assets/kv804-driver/Windows x64/KV804.GPD",
+      "bytes": 36723,
+      "sha256": "eadd2beb54a85b098df65d600792ce855135aa87f120c3c5e9caf07dd101b652"
+    },
+    {
+      "path": "assets/kv804-driver/Windows x64/KV804.dll",
+      "bytes": 259168,
+      "sha256": "eb744143199138d22d5807bcd20fb5aba9a44feebd8a185855d14dd39a9a5822"
+    },
+    {
+      "path": "assets/kv804-driver/Windows x64/KV804.ini",
+      "bytes": 42,
+      "sha256": "077dc50a98036bc0a75dc1d251a76235107cd8df2c0bb62aee5c0596c51f7c33"
+    },
+    {
+      "path": "assets/kv804-driver/Windows x64/KV804RES.dll",
+      "bytes": 1063008,
+      "sha256": "2d7b3feaafef3ee5c522e61856c2bb00d30ecbbda0342b6d44bbded553413697"
+    },
+    {
+      "path": "assets/kv804-driver/Windows x64/STDNAMES.GPD",
+      "bytes": 14362,
+      "sha256": "b5e8e0c7339ef73f4dd20e2570ee2c79f06ca983f74d175dbe90c0319c70ce3a"
+    },
+    {
+      "path": "assets/kv804-driver/Windows x64/TTFSUB.GPD",
+      "bytes": 698,
+      "sha256": "21e931a8cafa74d97694c82ddd2a11184d971f85594372ae6740e33326aab075"
+    },
+    {
+      "path": "assets/kv804-driver/Windows x64/UNIDRV.DLL",
+      "bytes": 479232,
+      "sha256": "456c196dd939abc7a069099eb9a79e4da6db8964c6e05b2915dc8f8a867b7846"
+    },
+    {
+      "path": "assets/kv804-driver/Windows x64/UNIDRV.HLP",
+      "bytes": 21225,
+      "sha256": "0c02b226be4e7397f8c98799e58b0a512515e462ccdaac04edc10e3e1091c011"
+    },
+    {
+      "path": "assets/kv804-driver/Windows x64/UNIDRVUI.DLL",
+      "bytes": 884224,
+      "sha256": "7743298cfb238fc55f5c73696aba2096d22bd9c4be382103626ce6942eec7ae7"
+    },
+    {
+      "path": "assets/kv804-driver/Windows x64/UNIRES.DLL",
+      "bytes": 762368,
+      "sha256": "9cd1510730754024799fa102b98171c007832c1dd57fe02957b040d91e7166a8"
+    },
+    {
+      "path": "assets/kv804-driver-manifest.json",
+      "bytes": 2316,
+      "sha256": "50042165384bc2ac37761098c43b843de44bb0989f81bcfbd4948173ddfc0e0b"
+    },
+    {
+      "path": "config/PROMPT_PATCH_PRINTER_LOCAL_V014.txt",
+      "bytes": 1948,
+      "sha256": "2305a82893696c44708c9ac45ee837b16682ff7432c38f010ce5b4eefc1dc547"
+    },
+    {
+      "path": "config/PROMPT_PATCH_PRINTER_REMOTE_V0_1.txt",
+      "bytes": 3207,
+      "sha256": "f3c010565cdfd777e4b85e55c8fc1e2e8563c6ca251897b090121c8934c7ed71"
+    },
+    {
+      "path": "config/agent_variables.json",
+      "bytes": 726,
+      "sha256": "060da7b578221d17daa907e9b3f5b7d83c888d75d9977dadf949f10ae88c1e99"
+    },
+    {
+      "path": "config/elevenlabs_local_tools.candidate.json",
+      "bytes": 10267,
+      "sha256": "6704d87f965daf0e9886d29f61d64b073fcf9bcf2cf1acf72389bddbda3799e3"
+    },
+    {
+      "path": "config/elevenlabs_webhook_tools.candidate.json",
+      "bytes": 10448,
+      "sha256": "3d96f6ba33440379955111a145c98e21fa565e6c23c80831d97fd30947fd3cf6"
+    },
+    {
+      "path": "config/hardware-manager-lab-summary-v1.0.13.json",
+      "bytes": 1824,
+      "sha256": "f6795fb5066386526bc67af6c48eb3559b84a9bc54cc02b87cf0d5016ad2d518"
+    },
+    {
+      "path": "config/installer-evidence-v1.0.13.json",
+      "bytes": 2196,
+      "sha256": "2ffe3f5415effdb1bf72c54ac8b966ab36e4574d0e1984bfc68feb6c43b7ae4d"
+    },
+    {
+      "path": "config/kv804-inner-driver-profile.json",
+      "bytes": 3880,
+      "sha256": "e06c332a877c417891df41bce5ed1c2dedb1ba8e5dec971542e0f9a562fedfd5"
+    },
+    {
+      "path": "config/kv804-local-job-profile.json",
+      "bytes": 540,
+      "sha256": "3d53603bd4e2ebea0ab0edd58447593ea721d3148126fe3c5e7b2894c9349ff1"
+    },
+    {
+      "path": "config/kv804-preinstall-recovery.json",
+      "bytes": 869,
+      "sha256": "2520e4b2c7551917843a5708cd55d3ea3c3c2f26fac8b3ba326220562fc60bb5"
+    },
+    {
+      "path": "config/kv804-test-print-profile.json",
+      "bytes": 1464,
+      "sha256": "b37a36cf0bc4df7d29bd52c61c4c1b432a36f2aef72020c384cbb89afa455039"
+    },
+    {
+      "path": "config/kv804-usb-scan-evidence-v0.1.5.json",
+      "bytes": 968,
+      "sha256": "a89e8d51c5a0e6133e253d8daf380815ce7adf48dd9fe26039c751b0d60aef47"
+    },
+    {
+      "path": "config/openapi.json",
+      "bytes": 28509,
+      "sha256": "ea299f0047011eb70b744fcabb8684dfee169988889240ab0326ea70ba505491"
+    },
+    {
+      "path": "config/profile-format.schema.json",
+      "bytes": 1477,
+      "sha256": "b357ef39373fc972728970b6b132712b0e03dbba32789e4de3ee4b8688c9e47b"
+    },
+    {
+      "path": "config/windows-profile.example.json",
+      "bytes": 1518,
+      "sha256": "04421d6a90b792dd3246a8fded56724745a1d61406ce34cfbb12d221acc4798f"
+    },
+    {
+      "path": "integration/livechat-rpa-v0.1.15/BASE_PROMPT_RPA_EXCEPTION_V015.txt",
+      "bytes": 2686,
+      "sha256": "58f67af987e67db52bb0924699cbee0edf04bcd65df4feda64127cf92fafc9de"
+    },
+    {
+      "path": "integration/livechat-rpa-v0.1.15/README.md",
+      "bytes": 15593,
+      "sha256": "c665d3ad036c2acd7a7f76ea5f88c6e64696daec6f1102ecd54cd4afb7fa676a"
+    },
+    {
+      "path": "integration/livechat-rpa-v0.1.15/acceptance-cases.json",
+      "bytes": 3621,
+      "sha256": "64da93fdd67de2169e2de245d70d8779119b001b8b3bd6706d7d579de39e2b5c"
+    },
+    {
+      "path": "integration/livechat-rpa-v0.1.15/change-manifest.json",
+      "bytes": 1325,
+      "sha256": "9257a0cc9ebc1b6ac3bfbffd7d623358b75f05c5ec8153586ceca9fb8ca10cf3"
+    },
+    {
+      "path": "integration/livechat-rpa-v0.1.15/dynamic-variable-defaults.json",
+      "bytes": 873,
+      "sha256": "70fda16a63119993bbab445959e4dcefd3eb80c331783aef3ca669d8e317e896"
+    },
+    {
+      "path": "integration/livechat-rpa-v0.1.15/elevenlabs-rpa-tools.candidate.json",
+      "bytes": 17878,
+      "sha256": "ca254d3a74f90829fc3f43396290242bb003498f6da959b0737bb5fa85afb725"
+    },
+    {
+      "path": "integration/livechat-rpa-v0.1.15/tool-bindings.example.json",
+      "bytes": 419,
+      "sha256": "6d894344f1cb80d3ece0377ffb43423372d805d68b4372112912ad002e0b3a03"
+    },
+    {
+      "path": "integration/livechat-rpa-v0.1.15/workflow.rpa-v0.1.15.candidate.json",
+      "bytes": 765050,
+      "sha256": "25d1beef4b257f17671c1c6ce1f76358bb7fba4403f1279da670ddd26fba2cab"
+    },
+    {
+      "path": "integration/livechat-rpa-v0.1.15/workflow.source.json",
+      "bytes": 665083,
+      "sha256": "fe9f08d8c060b3e7a7cf9f7af039a7f9c2bd049ce1e8fcdbf5a0e1bcef3e2a81"
+    },
+    {
+      "path": "integration/livechat-rpa-v0.1.16/BASE_PROMPT_RPA_EXCEPTION_V016.txt",
+      "bytes": 3213,
+      "sha256": "4081b49586ebf5c5bf019b1a961d06086ba5bab8f9aa3c44053b663bc2599c6e"
+    },
+    {
+      "path": "integration/livechat-rpa-v0.1.16/PROMPT_CAPTURE_ONLY_LAB.txt",
+      "bytes": 1796,
+      "sha256": "657b6d6259ed68357a80483d76d997471fe85c3c4a00b58e4e09c8d51e3b5691"
+    },
+    {
+      "path": "integration/livechat-rpa-v0.1.16/README.md",
+      "bytes": 10138,
+      "sha256": "7febc8e9e7f01d478af16a181fbdb63792967f7d0481507a85be1dd98aad3410"
+    },
+    {
+      "path": "integration/livechat-rpa-v0.1.16/capture_remote_access.candidate.json",
+      "bytes": 3141,
+      "sha256": "34a2eb4dc7bfcd118a98e58cd6bc2646d655b2253c982b4e9c8f5ac30b069cf1"
+    },
+    {
+      "path": "integration/livechat-rpa-v0.1.16/change-manifest.json",
+      "bytes": 631,
+      "sha256": "eb0ce9b9bdd8fd26cf08149bd8b0a0acc421bbb5c62ac2eca8de1986272d499d"
+    },
+    {
+      "path": "integration/livechat-rpa-v0.1.16/dynamic-variable-defaults.json",
+      "bytes": 936,
+      "sha256": "988d8d60f1837781dcfa534b5a977b746d4d213f95842b86e1e750245bed4c6b"
+    },
+    {
+      "path": "integration/livechat-rpa-v0.1.16/elevenlabs-rpa-tools.candidate.json",
+      "bytes": 21154,
+      "sha256": "e9342c2f8fd1e38351aaac1690eb2eb79f5dfb7622caf12d8f8e1f9888450b32"
+    },
+    {
+      "path": "integration/livechat-rpa-v0.1.16/tool-bindings.example.json",
+      "bytes": 487,
+      "sha256": "c1a1873e02534f8546a06dc94c9c9b02d82a4bbe1caaa265b2967d5274c916a6"
+    },
+    {
+      "path": "integration/livechat-rpa-v0.1.16/workflow.rpa-v0.1.16.candidate.json",
+      "bytes": 776624,
+      "sha256": "0f37e781e7989c14b7fcb694a8861479c98242eba8e83f252ee0da67eadb34fb"
+    },
+    {
+      "path": "printer_support/__init__.py",
+      "bytes": 107,
+      "sha256": "a617203f141f0245b8dee770894fd53c2590985bac2a1bbf4c14a79f929994e2"
+    },
+    {
+      "path": "printer_support/client.py",
+      "bytes": 1749,
+      "sha256": "166902211d351373faecde0117124d2fe76d837496e0cb394baaac6987c708b6"
+    },
+    {
+      "path": "printer_support/config.py",
+      "bytes": 1893,
+      "sha256": "f42644752957d61843c2ed8b247e3b20ab8a426cbe6ee0c028bc6e88ad06534d"
+    },
+    {
+      "path": "printer_support/execution_console.html",
+      "bytes": 3914,
+      "sha256": "4879eed675d757a2536fcef6df5bf3a17b534f373ba728db5dab3618a2fbba68"
+    },
+    {
+      "path": "printer_support/execution_console.py",
+      "bytes": 2444,
+      "sha256": "02754a77080ab108944020ff26bf1edb97a9fead1ff514d0ccfc471aa55fa691"
+    },
+    {
+      "path": "printer_support/execution_mcp.py",
+      "bytes": 8926,
+      "sha256": "843cd5a50f881e2dd038c2b763c3f0a93aed862a877e9c469457823446b90a15"
+    },
+    {
+      "path": "printer_support/execution_mcp_transport.py",
+      "bytes": 5825,
+      "sha256": "002ca6ebd2540933fabd540575e0736c964c44f29f22fc47ccc0a28dad08a8b1"
+    },
+    {
+      "path": "printer_support/lab.html",
+      "bytes": 7094,
+      "sha256": "a5bf518da32d150449d7c774aa464495a2c9931b31aeae93a52cf8ea0110222c"
+    },
+    {
+      "path": "printer_support/lab_ui.py",
+      "bytes": 4416,
+      "sha256": "f1ada85babc2f14f057dd73a8ecaa7c6639a9a4bce96c84dc2a391e056d83a47"
+    },
+    {
+      "path": "printer_support/local_kv804.py",
+      "bytes": 12889,
+      "sha256": "5cac0907aa3a84cb8472b0f2cd76710c706494ad3fb041259189085a3f9c5958"
+    },
+    {
+      "path": "printer_support/server.py",
+      "bytes": 7044,
+      "sha256": "7fbc0a01200fb285d67222e3d38ce1dfce4d8021fab617dd849407540c1f49a9"
+    },
+    {
+      "path": "printer_support/service.py",
+      "bytes": 34794,
+      "sha256": "2c71c74cf7b1564b5a32ef7726e10944c40fc49b37a985c1c47b31261f19aed4"
+    },
+    {
+      "path": "printer_support/simulation.py",
+      "bytes": 1271,
+      "sha256": "ab28a713a3fe6ed7d28298556eff3eddee692ee86b6b60f81c09f2fa5c9b9ef4"
+    },
+    {
+      "path": "printer_support/windows.py",
+      "bytes": 17883,
+      "sha256": "7fd330af356917b2a8b8b77059d6c510cdf0d28491c9126a3042c6733b78dd3b"
+    },
+    {
+      "path": "printer_support/worker.py",
+      "bytes": 6796,
+      "sha256": "37c96e327c012979cb3636d499b2bb26c71c45eff3978162e72cfc2ef64ce475"
+    },
+    {
+      "path": "requirements-executor.txt",
+      "bytes": 91,
+      "sha256": "82247ce2f3026ff2be43ff57819eb1fdefd84247c99749096389d489d7acceab"
+    },
+    {
+      "path": "scripts/KV804-Finish.ps1",
+      "bytes": 15487,
+      "sha256": "396014f53b26045da61713f3fc2139c930eea52e1fdf4b74455f080c7b5003c2"
+    },
+    {
+      "path": "scripts/__init__.py",
+      "bytes": 59,
+      "sha256": "43d4e0daeaec80f889a5e545d5aa1464beb763cca299a469f0c88ace5f6c4961"
+    },
+    {
+      "path": "scripts/bind_rpa_workflow.py",
+      "bytes": 2907,
+      "sha256": "fdeefe5ca281042321a26464386bebd4d55d7afd48f7476b024fcb3d6d5b6dc6"
+    },
+    {
+      "path": "scripts/build_capture_tool.py",
+      "bytes": 3996,
+      "sha256": "9699ca096464fd587e0ddae9ed241c93f701974a5fa797b5537f70a83d0bbc5a"
+    },
+    {
+      "path": "scripts/build_contracts.py",
+      "bytes": 17151,
+      "sha256": "9b8226d59b8736a56ae9230a541cd8dde559623fa3319ac750775659fdb667ab"
+    },
+    {
+      "path": "scripts/build_livechat_rpa.py",
+      "bytes": 30176,
+      "sha256": "f95d5cb4555f18fca454d8c76cea7a33165e0b44a78e805b175964bc7459e234"
+    },
+    {
+      "path": "scripts/build_livechat_rpa_v016.py",
+      "bytes": 10086,
+      "sha256": "d79dbb0d7b96d592e7fb3e91fba4197e2bd05bced9b37e56661629a46429f1a4"
+    },
+    {
+      "path": "scripts/calibrate_kv804_driver_wizard_lab.py",
+      "bytes": 28881,
+      "sha256": "525f7c5b736301b057036f4707e87c1f2c6c543a5ecf767732aed88d55648ad0"
+    },
+    {
+      "path": "scripts/check_executor_connection.py",
+      "bytes": 1691,
+      "sha256": "ad0b4215dac56a2338bf794480c52e11053d285b9dee50d459daf04fa3148713"
+    },
+    {
+      "path": "scripts/collect_kv804_windows_state.ps1",
+      "bytes": 7560,
+      "sha256": "92391644c7f5b30fb76fcdd9762d071d14510fb6adcd0800338997c18fb83e76"
+    },
+    {
+      "path": "scripts/demo.py",
+      "bytes": 2923,
+      "sha256": "5c3b34b212bd29319f97b2e2cf972ece851f40e7f2ec76a5154be5e81544fefe"
+    },
+    {
+      "path": "scripts/enable_capture_lab.py",
+      "bytes": 1508,
+      "sha256": "f9f84f4fb031a0d260ded58b17fbf6aad74e694df3be13ed82d7a18c68accedd"
+    },
+    {
+      "path": "scripts/execution_mcp_lab.py",
+      "bytes": 7797,
+      "sha256": "e6784fc6e84950d88605c8028855b3a61bf983928cc17c9e87ea5c8230e91e26"
+    },
+    {
+      "path": "scripts/executor_tunnel.ps1",
+      "bytes": 163,
+      "sha256": "30afe83c4fcbd46b0f634c6557e7085235e90d10d9c410e14470cedbdbcb2157"
+    },
+    {
+      "path": "scripts/init_config.py",
+      "bytes": 1686,
+      "sha256": "ecef0a569ec36764b9960a7541e2ac786b2dcd895a596a3dd53950bdac8f0f8f"
+    },
+    {
+      "path": "scripts/inspect_cdp_dom.py",
+      "bytes": 9196,
+      "sha256": "dc80a584ff89793c3df9ee30b3bf3dccb6a77185c117502a252c9e58af2d2684"
+    },
+    {
+      "path": "scripts/inspect_controls.py",
+      "bytes": 1248,
+      "sha256": "66aa2b6fb70670cd0b2c625c9f09344bc70837f0e140567624bb4119a0f4b9a9"
+    },
+    {
+      "path": "scripts/install_kv804_driver_lab.py",
+      "bytes": 20465,
+      "sha256": "c0f95cc19eb722be0d3caa83174c5d1f8f10e5ac16d390cd855158b93db32935"
+    },
+    {
+      "path": "scripts/intake.py",
+      "bytes": 1158,
+      "sha256": "357bcb69e7b10f128c2d5a83c0a470c7d4bc83a255434748729341e3e0d3358d"
+    },
+    {
+      "path": "scripts/kv804_inner_driver_lab.py",
+      "bytes": 39278,
+      "sha256": "b8f5473555c96a6631c9d7a09bd82aa918e2b7aaf654da742bafc714c1bd7bd0"
+    },
+    {
+      "path": "scripts/kv804_test_print_lab.py",
+      "bytes": 18212,
+      "sha256": "5e416a37d212dddb5494e77bfb7ac1d7869f8bc86b81a7c87ccc95b07f26b28c"
+    },
+    {
+      "path": "scripts/kv804_windows_bridge.ps1",
+      "bytes": 3759,
+      "sha256": "ed2bfe3898bcb54243885da31d383f7791188f668e1195014d52781dde8ac239"
+    },
+    {
+      "path": "scripts/kv804_windows_verification.py",
+      "bytes": 2688,
+      "sha256": "8393f04dbfff04c2cf200191a55f4a53118b41c698bfe9f11dee7935d3b67116"
+    },
+    {
+      "path": "scripts/local_agent_lab.py",
+      "bytes": 4881,
+      "sha256": "e8b6cee8c717d1caba36a1d602d550f47c92f429b9afd10b6d213ac60dcd8a4e"
+    },
+    {
+      "path": "scripts/package.py",
+      "bytes": 1580,
+      "sha256": "e08ff145bbb743cdd8131c2e31a6996f81b4a1d499b3ceaecf802b9601f53a57"
+    },
+    {
+      "path": "scripts/run_kv804_driver_lab.ps1",
+      "bytes": 3554,
+      "sha256": "a7e6f14f95b548c86af27d307d61bc4b77d29ebc44ad81eaed55ce10cccce517"
+    },
+    {
+      "path": "scripts/run_kv804_inner_lab.ps1",
+      "bytes": 2984,
+      "sha256": "4556720ea6e30c7d4607d8ceb1a645d7e57816d567a61a57b90e0831c339d8b5"
+    },
+    {
+      "path": "scripts/run_kv804_test_print_lab.ps1",
+      "bytes": 3075,
+      "sha256": "aa460962823064d5191900192da136baa1e7764a8aee7622145c50c5940906b4"
+    },
+    {
+      "path": "scripts/scan_cdp_lab.py",
+      "bytes": 8268,
+      "sha256": "6283cc4a25b5f057beac23c2cee137794401d10a98471c252e9eb54b6a597f72"
+    },
+    {
+      "path": "scripts/scan_kv804_usb_lab.py",
+      "bytes": 8577,
+      "sha256": "4e1ffde3304d5ec4a4223c3b5f4bd227c1383125118af5f24e474c16e5b1cd11"
+    },
+    {
+      "path": "scripts/verify.py",
+      "bytes": 6114,
+      "sha256": "bd2e77e7059cea3ce98dff61cbb6301f1f240e8a54e5803bfff903865721db2c"
+    },
+    {
+      "path": "scripts/windows_installer_lab.ps1",
+      "bytes": 5766,
+      "sha256": "da534ad91ea195c42de7eac74de87709319fcd534745acb622e0b696b6f31224"
+    },
+    {
+      "path": "tests/__init__.py",
+      "bytes": 1,
+      "sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
+    },
+    {
+      "path": "tests/fixtures/kv804-print-dialog-observed.json",
+      "bytes": 484,
+      "sha256": "73b476e21213aa00c1004ae66e4592a5d921b925db1544345c85fcbb6029e347"
+    },
+    {
+      "path": "tests/fixtures/kv804-usb-probe-observed.json",
+      "bytes": 340,
+      "sha256": "de1476461ded3db8c9b2a3ad3b1a4994b1c82ccf19c6711bc4366f9efe102cbf"
+    },
+    {
+      "path": "tests/test_broker.py",
+      "bytes": 12891,
+      "sha256": "b1bbcd268e17ef13b5885b41917bcc4400fb2c6cab6899ed8b0dc7513e214762"
+    },
+    {
+      "path": "tests/test_cdp_dom_inspector.py",
+      "bytes": 2922,
+      "sha256": "d8481b9a886ed7e3bad9c6977ef2bb2d9cd0ede4e05b034156bb8f497184bea9"
+    },
+    {
+      "path": "tests/test_cdp_scan_lab.py",
+      "bytes": 2964,
+      "sha256": "a57351afffa827134d6e1769caf61df384468c3cafb8fc4091be32deaf730f36"
+    },
+    {
+      "path": "tests/test_execution_mcp.py",
+      "bytes": 10938,
+      "sha256": "260e141fc3d3aa9b9a4d0488d58a66fe8d6a620537704878f9d53f91d0b7d75a"
+    },
+    {
+      "path": "tests/test_http_worker.py",
+      "bytes": 9384,
+      "sha256": "06477cd38eba0ca7de55c986e9b404b0a673ba74113692d07cabe09f0c7636c7"
+    },
+    {
+      "path": "tests/test_kv804_driver_install.py",
+      "bytes": 5341,
+      "sha256": "4836938e4d3e88749b5648c9d1b4a33616779ad7027a9642c6e9a8f1ede9162f"
+    },
+    {
+      "path": "tests/test_kv804_driver_wizard_calibration.py",
+      "bytes": 2543,
+      "sha256": "55b96ac216365cafe0b7c5c836b1d9a3940f8f01d7538c0db092b9427e50c749"
+    },
+    {
+      "path": "tests/test_kv804_inner_driver_lab.py",
+      "bytes": 14757,
+      "sha256": "007b82b2466ea3e5ef9f82d5377b5fc96badf0c8ee691f0149f61e17b7db53f5"
+    },
+    {
+      "path": "tests/test_kv804_preinstall_recovery.py",
+      "bytes": 13721,
+      "sha256": "ae88f8f94affa1aa009df7d1e916f875c5210950a74a5c7c11adb88968e996b1"
+    },
+    {
+      "path": "tests/test_kv804_stage_controls.py",
+      "bytes": 6464,
+      "sha256": "1868371f4d6bc2bbf8ee978597cafa1834f8af21bab32f57fc82be4ae6cab56f"
+    },
+    {
+      "path": "tests/test_kv804_test_print_lab.py",
+      "bytes": 20277,
+      "sha256": "ac2738caca78c8465084b0666fc8bcfe144ed1944db9b4c8959efbcd8a8b01c9"
+    },
+    {
+      "path": "tests/test_kv804_usb_scan.py",
+      "bytes": 2516,
+      "sha256": "0eeea09183e01e420fc9008b455aeae7557729b015389eefd611657b5cb1e051"
+    },
+    {
+      "path": "tests/test_kv804_windows_verification.py",
+      "bytes": 6342,
+      "sha256": "17b9aa75d6134b766ddb1e204528ada6579a1ff7838c59d2f5c9a6cf7b04572b"
+    },
+    {
+      "path": "tests/test_livechat_rpa.py",
+      "bytes": 11895,
+      "sha256": "677b7d561239d2214ba54feaa2e820fd41abda24468e60aaf719134fe416c6e9"
+    },
+    {
+      "path": "tests/test_local_kv804.py",
+      "bytes": 19242,
+      "sha256": "10f2a6a07f02ba1191821b939e9679f78dd3c25754a33fe8fcd41717a018a78e"
+    },
+    {
+      "path": "tests/test_remote_capture.py",
+      "bytes": 14318,
+      "sha256": "ee4cc313226e623cb8ca5e9eeb16f3ef3ccd97f698a4e23625aa526540c291e0"
+    },
+    {
+      "path": "tests/test_remote_rpa_http.py",
+      "bytes": 5095,
+      "sha256": "a9134e145357959af84ba1fdb7245037b7b541045a6b8ff1e7b18dc220a4ab14"
+    },
+    {
+      "path": "tests/test_rpa_prepare.py",
+      "bytes": 12376,
+      "sha256": "69ccffc12f02ff11bcaf3487b8a2c14fcc86c18e51d52edc2108525742bcf003"
+    },
+    {
+      "path": "tests/test_windows_lab_script.py",
+      "bytes": 2204,
+      "sha256": "c564a9d43fcc2f5b432728a8e87039a9b242e64c152508cd2725773f0a63adca"
+    },
+    {
+      "path": "tests/test_windows_profile.py",
+      "bytes": 9193,
+      "sha256": "43a41bd214e278555f493e6ee82d49f3f465f2acd4ec0181bf73ff90fc6d06b6"
+    },
+    {
+      "path": "tests/validation-result-v0.1.16.json",
+      "bytes": 6724,
+      "sha256": "fc1b969e55bc0c2e3a6fac29f93e3f866dcff8d306a0f05e8690db651d7630d6"
+    },
+    {
+      "path": "tests/validation-result.json",
+      "bytes": 1219,
+      "sha256": "de40c7dbb2e40f0701b547ca97328729f7442dae100884233cc1f2b18598198e"
+    }
+  ]
+}

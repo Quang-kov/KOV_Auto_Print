@@ -1,0 +1,56 @@
+{
+  "artifact_name": "KiotViet-Hardware-Manager-Web-Setup-1.0.13.exe",
+  "analysis_scope": "static_only",
+  "file_size_bytes": 1153184,
+  "sha256": "7700a317c81d740c1f662fe75044259efb57e5bad120b3e502173e0e0d99e102",
+  "authenticode_content_sha256": "808e27d86b7391ee1d57748446d638e372bdebe8ab92296f6f35f1d1fcfdece3",
+  "authenticode_digest_matches_signed_data": true,
+  "windows_trust_and_revocation_validated": false,
+  "pe": {
+    "format": "PE32",
+    "architecture": "x86",
+    "subsystem": "Windows GUI",
+    "installer_family": "NSIS",
+    "nsis_stub_version": "3.04",
+    "requested_execution_level": "asInvoker",
+    "ui_access": false
+  },
+  "version_resource": {
+    "company_name": "KiotViet",
+    "file_description": "KiotViet Hardware Manager - Driver installer for KiotViet hardware devices",
+    "file_version": "1.0.13.146",
+    "product_name": "KiotViet Hardware Manager",
+    "product_version": "1.0.13",
+    "copyright": "Copyright 2026 KiotViet"
+  },
+  "signing_certificate": {
+    "subject_common_name": "KiotViet Technology Corporation",
+    "issuer_common_name": "GlobalSign GCC R45 EV CodeSigning CA 2020",
+    "serial_hex": "49c6788c76fcc2ede06c43d9",
+    "not_before_utc": "2024-10-14T07:09:56Z",
+    "not_after_utc": "2027-10-15T07:09:56Z",
+    "sha256_fingerprint": "84d68286ed59fdc8bb958831b7bfd3a7804d462f9c8ad59fb9dba071f882c4d8"
+  },
+  "embedded_timestamp_signing_time_utc": "2026-09-11T04:01:37Z",
+  "silent_install": {
+    "candidate_argument": "/S",
+    "basis": "Standard case-sensitive NSIS installer option",
+    "validated_on_this_installer": false,
+    "automation_enabled": false
+  },
+  "source": {
+    "provided_as_uploaded_file": true,
+    "official_download_url_known": false,
+    "embedded_payload_url_recovered": false
+  },
+  "not_tested": [
+    "Windows Authenticode trust and revocation status",
+    "installer network destinations and downloaded payload hash",
+    "interactive installation result",
+    "silent /S behavior and exit code",
+    "installed application path and process name",
+    "Hardware Manager UI controls",
+    "UltraViewer transfer and remote input",
+    "actual driver installation and physical receipt or label print"
+  ]
+}

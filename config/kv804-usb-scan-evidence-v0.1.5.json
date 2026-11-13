@@ -1,0 +1,33 @@
+{
+  "evidence_version": "0.1.5",
+  "source_sha256": "b6ba29abef7d90846ec71cd84b11a5304479f66b05b84e20df60e5596aeb0736",
+  "collected_at_utc": "2026-10-05T05:15:14.188710+00:00",
+  "environment": {
+    "hardware_manager_version": "1.0.13",
+    "operating_system": "Windows 11",
+    "device_type": "RECEIPT",
+    "expected_model": "KV804",
+    "physical_connection": "USB"
+  },
+  "result": "SCAN_COMPLETED_EXPECTED_MODEL_DETECTED",
+  "scan_cycle": {
+    "button_disabled_observed": true,
+    "button_reenabled_stably": true,
+    "completed": true
+  },
+  "detected_texts": [
+    "Máy in hóa đơn KV804",
+    "Cần cài kv804-8.205 v8.205"
+  ],
+  "connection_text_exposed_by_dom": false,
+  "install_button": {
+    "match_count": 1,
+    "visible": true,
+    "disabled": false
+  },
+  "actions_not_performed": {
+    "driver_install": true,
+    "test_print": true
+  },
+  "assessment": "KV804 discovery passed; driver installation and physical print remain unvalidated."
+}

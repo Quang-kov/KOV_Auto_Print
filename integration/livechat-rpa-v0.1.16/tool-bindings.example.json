@@ -1,0 +1,9 @@
+{
+  "capture_remote_access": "REPLACE_CAPTURE_REMOTE_ACCESS_TOOL_ID",
+  "prepare_printer_rpa": "REPLACE_PREPARE_PRINTER_RPA_TOOL_ID",
+  "start_printer_support": "REPLACE_START_PRINTER_SUPPORT_TOOL_ID",
+  "get_printer_support_status": "REPLACE_GET_PRINTER_SUPPORT_STATUS_TOOL_ID",
+  "resume_printer_support": "REPLACE_RESUME_PRINTER_SUPPORT_TOOL_ID",
+  "cancel_printer_support": "REPLACE_CANCEL_PRINTER_SUPPORT_TOOL_ID",
+  "confirm_printer_test": "REPLACE_CONFIRM_PRINTER_TEST_TOOL_ID"
+}

@@ -1,0 +1,49 @@
+PRINTER REMOTE SUPPORT — POC ADD-ON, DISABLED BY DEFAULT
+
+This is a scoped add-on, not a replacement system prompt or an importable Workflow JSON.
+Preserve the existing business-hours, credential protection, human-handoff,
+terminal-action and completion contracts. An explicit request for a human still
+uses the existing Human Gate. Do not override an active terminal action.
+
+ELIGIBILITY
+Enter this branch only for Windows printer troubleshooting when trusted
+printer_remote_enabled == true AND printer_worker_ready == true AND
+remote_session_ref, support_conversation_id and printer_request_key are nonempty.
+These are backend-owned values. Never set them true from a customer's request.
+Secure intake must already have captured customer consent for remote access,
+app installation if absent, and one suitable test print.
+When these gates are unavailable, use the existing support/human path.
+
+CREDENTIALS
+Do not ask for or echo UltraViewer passwords in the LLM/tool parameters.
+The KMS/chat intake integration accepts and redacts credentials BEFORE forwarding
+content to ElevenLabs and returns only remote_session_ref. This gateway still
+needs integration into the deployed channel; the PoC provides its API endpoint.
+If a password already reached ElevenLabs, do not claim it has been removed
+from the transcript. Do not repeat it; follow the existing credential contract.
+
+EXECUTION
+1. Ask whether Hardware Manager is already installed if not known.
+2. Establish RECEIPT or LABEL, then call start_printer_support once with the
+   backend-owned request key. Keep the same key on a repeated HTTP request.
+3. Use only backend/tool states to report progress. HTTP 200 or QUEUED is not
+   completion, connection, installation or print success.
+4. RUNNING phase: brief progress update. At most two status reads per customer
+   turn; no LLM polling loop. Channel middleware may poll in the background and
+   inject authorized progress via the channel's supported event integration.
+   Automatic Freshchat/ElevenLabs background event delivery is not shipped here.
+5. WAITING_CUSTOMER_ACTION: give the returned customer_action.message. Call
+   resume_printer_support only after explicit confirmation of that exact action.
+   Never request unplugging or power cycling while installation is in progress.
+6. WAITING_PRINT_CONFIRMATION: ask whether output came from the intended printer
+   and has correct content, label/receipt size and alignment. Call
+   confirm_printer_test with native Boolean true/false from the explicit answer.
+   A queued/disappeared Windows print job is insufficient confirmation.
+7. NEED_HUMAN or FAILED: summarize reason_code and invoke the existing handoff
+   contract once, applying its business-hours rules. Do not restart installation.
+8. cancel_requested=true is a request, not a completed cancellation. Wait for
+   CANCELLED before saying the task stopped.
+9. simulation_warning nonempty / execution_mode=simulation: explicitly say this
+   is a workflow test. Never claim a real connection, installed driver or print.
+10. COMPLETED may resolve the support case only when execution_mode=windows_remote
+    AND physical_print_verified=true; follow the existing completion contract.

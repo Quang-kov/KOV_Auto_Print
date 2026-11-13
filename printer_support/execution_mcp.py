@@ -1,0 +1,196 @@
+"""Three MCP tools connected to the existing broker and native KV804 worker.
+
+Lab scope: grants originate only in the protected console on the worker PC.
+No tool accepts commands, paths, UltraViewer passwords or conversation IDs.
+"""
+import hashlib
+import secrets
+import threading
+import uuid
+from .service import Problem, bool_value
+
+TERMINAL = {'COMPLETED','FAILED','NEED_HUMAN','CANCELLED'}
+
+class ExecutionService:
+    def __init__(self, broker, ready=lambda: {'ready':True,'reason_code':None}):
+        if broker.settings.mode not in {'simulation','windows_local'}:
+            raise ValueError('EXECUTOR_LOCAL_LAB_REQUIRED')
+        self.broker,self.readiness=broker,ready
+        self.lock=threading.RLock()
+        self.runtime_error=None
+        self.worker_alive=False
+        with broker.lock:
+            broker.db.execute('''CREATE TABLE IF NOT EXISTS mcp_execution_grants(
+              code_hash TEXT PRIMARY KEY, conversation TEXT NOT NULL UNIQUE,
+              session_ref TEXT NOT NULL, idem TEXT NOT NULL UNIQUE,
+              created REAL NOT NULL, expires REAL NOT NULL,
+              revoked INTEGER NOT NULL DEFAULT 0, job_id TEXT)''')
+            broker.db.execute('''CREATE TABLE IF NOT EXISTS mcp_pin_aliases(
+              pin_hash TEXT PRIMARY KEY, code_hash TEXT NOT NULL,
+              created REAL NOT NULL, expires REAL NOT NULL)''')
+
+    def _resolve_code_hash(self, code):
+        if not isinstance(code,str):raise Problem(404,'SUPPORT_SESSION_NOT_FOUND')
+        clean=code.strip()
+        if clean.startswith('ps_') and len(clean)==35:
+            return hashlib.sha256(clean.encode('utf-8')).hexdigest()
+        if clean.isdigit() and len(clean)==6:
+            p_hash=hashlib.sha256(('pin_'+clean).encode('utf-8')).hexdigest()
+            with self.broker.lock:
+                row=self.broker.db.execute('SELECT code_hash FROM mcp_pin_aliases WHERE pin_hash=? AND expires>=?',
+                    (p_hash,self.broker.clock())).fetchone()
+                if row:return row['code_hash']
+        raise Problem(404,'SUPPORT_SESSION_NOT_FOUND')
+
+    @staticmethod
+    def _digest(code):
+        if not isinstance(code,str) or not code.startswith('ps_') or len(code)!=35:
+            raise Problem(404,'SUPPORT_SESSION_NOT_FOUND')
+        return hashlib.sha256(code.encode('utf-8')).hexdigest()
+
+    def _grant(self, code, active=False):
+        c_hash=self._resolve_code_hash(code)
+        with self.broker.lock:
+            row=self.broker.db.execute('SELECT * FROM mcp_execution_grants WHERE code_hash=?',
+                (c_hash,)).fetchone()
+        if row is None:raise Problem(404,'SUPPORT_SESSION_NOT_FOUND')
+        if active:
+            if row['revoked']:raise Problem(409,'SUPPORT_PERMISSION_REVOKED')
+            if row['expires'] < self.broker.clock():raise Problem(409,'SUPPORT_SESSION_EXPIRED')
+        return row
+
+    def grant_from_local_console(self, install_and_print_consent):
+        """Called by localhost console only, never registered as an MCP tool."""
+        if not bool_value(install_and_print_consent):raise Problem(409,'CUSTOMER_CONSENT_REQUIRED')
+        with self.lock:
+            if self.runtime_error:raise Problem(409,'WORKER_UNAVAILABLE')
+            if not self.worker_alive:raise Problem(409,'WORKER_UNAVAILABLE')
+            ready=self.readiness()
+            if ready.get('ready') is not True:raise Problem(409,ready.get('reason_code') or 'EXECUTOR_NOT_READY')
+            now=self.broker.clock()
+            with self.broker.lock:
+                active=self.broker.db.execute('''SELECT g.code_hash FROM mcp_execution_grants g
+                  LEFT JOIN jobs j ON j.id=g.job_id WHERE
+                  (g.job_id IS NULL AND g.revoked=0 AND g.expires>=?) OR
+                  (j.status NOT IN ('COMPLETED','FAILED','NEED_HUMAN','CANCELLED'))''',(now,)).fetchone()
+            if active:raise Problem(409,'ACTIVE_SUPPORT_SESSION_EXISTS')
+            conversation='conv_EXEC_LAB_'+uuid.uuid4().hex
+            if self.broker.settings.mode=='windows_local':
+                session=self.broker.create_local_session({'conversation_id':conversation,
+                    'customer_consent':True,'target_worker_id':self.broker.settings.worker_id})
+                ref=session['local_session_ref']
+            else:
+                session=self.broker.create_session({'conversation_id':conversation,'ultraviewer_id':'123456789',
+                    'ultraviewer_password':'EXECUTOR_SIMULATION_ONLY','customer_consent':True})
+                ref=session['remote_session_ref']
+            code='ps_'+secrets.token_hex(16)
+            pin=f'{secrets.randbelow(900000)+100000}'
+            pin_hash=hashlib.sha256(('pin_'+pin).encode('utf-8')).hexdigest()
+            c_hash=self._digest(code)
+            with self.broker.lock:
+                self.broker.db.execute('INSERT INTO mcp_execution_grants VALUES (?,?,?,?,?,?,0,NULL)',
+                    (c_hash,conversation,ref,'exec_'+uuid.uuid4().hex,now,session['expires_at']))
+                self.broker.db.execute('INSERT OR REPLACE INTO mcp_pin_aliases VALUES (?,?,?,?)',
+                    (pin_hash,c_hash,now,session['expires_at']))
+            return {'support_session_code':code,'short_pin':pin,'customer_code':pin,
+                'expires_at':session['expires_at'],'execution_mode':self.broker.settings.mode,
+                'execution_scope':'worker_machine' if self.broker.settings.mode=='windows_local' else 'simulation',
+                'permission':'KV804_USB001_INSTALL_AND_ONE_TEST_PRINT',
+                'message':'Permission granted; no job has started.'}
+
+    def _job(self, row):
+        if row['job_id']:return self.broker.status(row['job_id'],row['conversation'])
+        # Recover after a crash between broker.start() commit and grant pointer commit.
+        with self.broker.lock:
+            job=self.broker.db.execute('SELECT id FROM jobs WHERE conversation=? AND idem=?',
+                (row['conversation'],row['idem'])).fetchone()
+            if job:self.broker.db.execute('UPDATE mcp_execution_grants SET job_id=? WHERE code_hash=?',
+                (job['id'],row['code_hash']))
+        return self.broker.status(job['id'],row['conversation']) if job else None
+
+    def _public(self, row, job=None):
+        job=job or self._job(row)
+        common={'lab_only':True,'scope':'this_worker_pc','execution_mode':self.broker.settings.mode,
+            'remote_customer_execution_verified':False,'permission_revoked':bool(row['revoked']),
+            'permission_expired':row['expires'] < self.broker.clock(),
+            'physical_print_verified':False,'worker_alive':self.worker_alive,
+            'reason_code':'WORKER_UNAVAILABLE' if not self.worker_alive or self.runtime_error else None}
+        if not job:return {**common,'status':'AUTHORIZED_NOT_STARTED','job_id':None}
+        # Never emit credentials, backend session refs, raw evidence or executable paths.
+        fields={'job_id','status','reason_code','customer_action','execution_scope',
+            'cancel_requested','print_attempted','driver_install_attempted','customer_confirmed',
+            'physical_print_verified','resolution','simulation_warning','execution_mode'}
+        return {**common,**{k:v for k,v in job.items() if k in fields}}
+
+    def start(self, support_session_code, customer_consent):
+        if not bool_value(customer_consent):raise Problem(409,'CUSTOMER_CONSENT_REQUIRED')
+        with self.lock:
+            row=self._grant(support_session_code,active=True)
+            job=self._job(row)
+            if job:return self._public(row,job)  # replay never installs/prints again
+            if not self.worker_alive or self.runtime_error:raise Problem(409,'WORKER_UNAVAILABLE')
+            ready=self.readiness()
+            if ready.get('ready') is not True:raise Problem(409,ready.get('reason_code') or 'EXECUTOR_NOT_READY')
+            ref_key='local_session_ref' if self.broker.settings.mode=='windows_local' else 'remote_session_ref'
+            job=self.broker.start({'conversation_id':row['conversation'],ref_key:row['session_ref'],
+                'idempotency_key':row['idem'],'printer_type':'RECEIPT','app_installed_hint':'UNKNOWN'})
+            with self.broker.lock:self.broker.db.execute('UPDATE mcp_execution_grants SET job_id=? WHERE code_hash=?',
+                (job['job_id'],row['code_hash']))
+            return self._public(row,job)
+
+    def status(self, support_session_code):
+        with self.lock:
+            row=self._grant(support_session_code)
+            return self._public(row)
+
+    def _kick_drawer(self, row, job):
+        from .cash_drawer import create_drawer_kick_command, diagnose_cash_drawer
+        if self.broker.settings.mode == 'windows_local':
+            try:
+                from .local_kv804 import WindowsBridge, load_profile
+                profile = load_profile()
+                bridge = WindowsBridge(profile)
+                bridge.request('OPEN_DRAWER')
+                return {'status': 'KICK_PULSE_SENT', 'pin': 2, 'esc_pos': '\\x1b\\x70\\x00\\x19\\xfa'}
+            except Exception as e:
+                diag = diagnose_cash_drawer(printer_ready=False)
+                return {'status': 'KICK_FAILED', 'error': str(e), 'diagnosis': diag}
+        else:
+            return {'status': 'KICK_PULSE_SENT_SIMULATED', 'pin': 2, 'esc_pos': '\\x1b\\x70\\x00\\x19\\xfa'}
+
+    def update(self, support_session_code, action, customer_confirmed):
+        bool_value(customer_confirmed)
+        if action not in {'PRINT_OK','PRINT_FAILED','USB_RECONNECTED','ADMIN_APPROVED','CANCEL','DRAWER_KICK','DRAWER_OK','DRAWER_FAILED'}:
+            raise Problem(400,'INVALID_ACTION')
+        with self.lock:
+            row=self._grant(support_session_code,active=action!='CANCEL')
+            job=self._job(row)
+            if action=='CANCEL':
+                # Revocation becomes durable before the cancellation request.
+                with self.broker.lock:self.broker.db.execute('UPDATE mcp_execution_grants SET revoked=1 WHERE code_hash=?',
+                    (row['code_hash'],))
+                if job:job=self.broker.cancel(job['job_id'],{'conversation_id':row['conversation']})
+                else:
+                    with self.broker.lock:self.broker.db.execute('UPDATE sessions SET credentials=NULL WHERE ref=?',
+                        (row['session_ref'],))
+                return self._public(self._grant(support_session_code),job)
+            if customer_confirmed is not True:raise Problem(409,'FRESH_CUSTOMER_CONFIRMATION_REQUIRED')
+            if not job:raise Problem(409,'JOB_NOT_STARTED')
+            if action in {'PRINT_OK','PRINT_FAILED'}:
+                job=self.broker.confirm(job['job_id'],{'conversation_id':row['conversation'],
+                    'printed_correctly':action=='PRINT_OK'})
+            elif action == 'DRAWER_KICK':
+                kick_res = self._kick_drawer(row, job)
+                pub = self._public(row, job)
+                pub['drawer_kick_result'] = kick_res
+                return pub
+            elif action in {'DRAWER_OK', 'DRAWER_FAILED'}:
+                pub = self._public(row, job)
+                pub['drawer_status'] = 'DRAWER_CONFIRMED_WORKING' if action == 'DRAWER_OK' else 'DRAWER_NEEDS_INSPECTION'
+                return pub
+            else:
+                expected='RECONNECT_USB' if action=='USB_RECONNECTED' else 'ADMIN_APPROVAL'
+                job=self.broker.resume(job['job_id'],{'conversation_id':row['conversation'],
+                    'action_code':expected,'customer_done':True})
+            return self._public(row,job)
+            return self._public(row,job)

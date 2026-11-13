@@ -1,0 +1,23 @@
+<!doctype html><html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KV804 · MCP Executor Lab</title><style>
+body{font-family:system-ui,sans-serif;background:#f3f5fa;color:#18243a;max-width:850px;margin:36px auto;padding:0 20px;line-height:1.55}section{background:white;border:1px solid #dce2ec;border-radius:14px;padding:22px;margin:16px 0}h1{font-size:26px;margin-bottom:6px}h2{font-size:18px}button{background:#125cca;color:white;border:0;border-radius:7px;padding:11px 15px;margin:5px 6px 5px 0;cursor:pointer}button.stop{background:#b32626}input[type=text]{font-family:monospace;width:95%;padding:10px;margin-top:10px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;background:#edf2f8;padding:15px;border-radius:8px}.mode{font-weight:700;color:#924600}.small{color:#566477;font-size:14px}label{display:block;margin:14px 0}
+</style><h1>KV804 · MCP Executor Lab</h1><p class="mode">Chế độ: __MODE__ · Chỉ máy Windows đang chạy công cụ này</p>
+<p>Máy in phải là KV804 / USB001 đã ghép với profile lab. Bản này chưa điều khiển máy khách qua UltraViewer.</p>
+<section><h2>1. Kiểm tra điều kiện</h2><button id="ready">Kiểm tra máy lab</button><pre id="readiness">Chưa kiểm tra</pre></section>
+<section><h2>2. Cấp quyền cho một tác vụ</h2><p>Trong chế độ windows_local, tác vụ có thể cài driver nếu thiếu và gửi đúng một lệnh in thử. Cấp quyền chưa bắt đầu tác vụ; agent phải gọi tool START.</p>
+<label><input id="consent" type="checkbox"> Tôi đồng ý kiểm tra, cài driver KV804 và in một trang thử trên máy lab này.</label>
+<button id="grant">Cấp quyền và lấy mã phiên</button><input id="code" type="text" placeholder="Mã phiên sẽ xuất hiện ở đây"><button id="copy">Copy mã phiên</button>
+<p class="small">Gửi mã phiên lab cho agent kiểm thử. Đây không phải ID/mật khẩu UltraViewer. Không dùng bản lab này cho khách thật.</p></section>
+<section><h2>3. Theo dõi và xác nhận</h2><button id="status">Đọc trạng thái</button><button class="stop" id="cancel">Thu hồi quyền / yêu cầu dừng</button>
+<p>Chỉ xác nhận khi chính máy KV804 đã ra giấy đọc được. Không suy đoán từ thông báo cài xong.</p><button id="yes">Giấy đã in đúng</button><button id="no">Không ra giấy / bản in sai</button><pre id="result">Chưa có tác vụ.</pre></section>
+<script>
+const key='__CONSOLE_KEY__';const el=id=>document.getElementById(id);let busy=false;
+async function post(path,body){const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','X-Console-Key':key},body:JSON.stringify(body)});const x=await r.json();if(!r.ok)throw new Error(x.error||'REQUEST_FAILED');return x}
+async function show(id,fn){if(busy)return;busy=true;try{el(id).textContent=JSON.stringify(await fn(),null,2)}catch(e){el(id).textContent=e.message}finally{busy=false}}
+el('ready').onclick=()=>show('readiness',()=>post('/lab/readiness',{}));
+el('grant').onclick=()=>show('result',async()=>{if(!el('consent').checked)throw new Error('Cần đồng ý trước.');const x=await post('/lab/grant',{customer_consent:true});el('code').value=x.support_session_code;return x});
+el('copy').onclick=async()=>{try{await navigator.clipboard.writeText(el('code').value)}catch(e){el('code').select();el('result').textContent='Nhấn Ctrl+C để copy mã đã chọn.'}};
+el('status').onclick=()=>show('result',()=>post('/lab/status',{support_session_code:el('code').value}));
+const update=action=>show('result',()=>post('/lab/update',{support_session_code:el('code').value,action,customer_confirmed:true}));
+el('cancel').onclick=()=>update('CANCEL');el('yes').onclick=()=>update('PRINT_OK');el('no').onclick=()=>update('PRINT_FAILED');
+</script></html>

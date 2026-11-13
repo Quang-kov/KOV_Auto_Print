@@ -1,0 +1,74 @@
+"""Authenticated Streamable HTTP; exposes only three bounded execution tools."""
+import hmac,json,logging
+from typing import Annotated,Literal,Any
+from pydantic import Field,StrictStr,StrictBool
+from mcp.server.fastmcp import FastMCP
+from mcp.server.transport_security import TransportSecuritySettings
+from starlette.responses import JSONResponse
+from .service import Problem
+
+CODE=Annotated[StrictStr,Field(pattern=r'^(ps_[a-f0-9]{32}|[0-9]{6})$',
+    description='Temporary support session code or 6-digit PIN. Never guess it or reuse a different session.')]
+
+class PrivateMCP:
+    def __init__(self,app,token):self.app,self.expected=app,('Bearer '+token).encode('ascii')
+    async def __call__(self,scope,receive,send):
+        if scope['type']!='http':return await self.app(scope,receive,send)
+        if scope['path']!='/health':
+            headers=dict(scope.get('headers',[]))
+            if not hmac.compare_digest(headers.get(b'authorization',b''),self.expected):
+                return await JSONResponse({'error':'UNAUTHORIZED'},status_code=401)(scope,receive,send)
+        chunks=[];start=None
+        async def safe_send(message):
+            nonlocal start
+            if message['type']=='http.response.start':start=message;return
+            if message['type']=='http.response.body':
+                chunks.append(message.get('body',b''))
+                if message.get('more_body'):return
+                payload=b''.join(chunks)
+                try:
+                    data=json.loads(payload)
+                    if isinstance(data,dict) and isinstance(data.get('result'),dict) and data['result'].get('isError') is True:
+                        data['result']={'isError':True,'content':[{'type':'text','text':'TOOL_CALL_INVALID'}]}
+                    if isinstance(data,dict) and isinstance(data.get('error'),dict):
+                        data['error']={'code':data['error'].get('code',-32603),'message':'MCP_REQUEST_FAILED'}
+                    payload=json.dumps(data,ensure_ascii=False).encode('utf-8')
+                except (ValueError,UnicodeError):pass
+                headers=[(k,v) for k,v in start['headers'] if k.lower() not in {b'content-length',b'cache-control'}]
+                headers.extend([(b'content-length',str(len(payload)).encode()),(b'cache-control',b'no-store')])
+                await send({**start,'headers':headers});await send({'type':'http.response.body','body':payload})
+                return
+            await send(message)
+        await self.app(scope,receive,safe_send)
+
+def create_app(service, token):
+    if not isinstance(token,str) or len(token)<32 or not token.isascii():raise ValueError('MCP_TOKEN_REQUIRED')
+    for name in ['mcp','mcp.server']:logging.getLogger(name).setLevel(logging.CRITICAL)
+    server=FastMCP('KiotViet Printer Executor Lab',json_response=True,stateless_http=True,
+        log_level='CRITICAL',max_request_body_size=16384,
+        instructions='One operator-approved KV804 USB001 lab task. No UltraViewer or customer remote execution. Use an issued session code. Start once, read status at most once per customer turn, never infer physical output. Simulation is never real print success.',
+        transport_security=TransportSecuritySettings(allowed_hosts=['127.0.0.1:*','localhost:*'],
+            allowed_origins=['http://127.0.0.1:*','http://localhost:*','https://elevenlabs.io']))
+    def call(fn,*args):
+        try:return fn(*args)
+        except Problem as exc:return {'status':'ERROR','reason_code':exc.code,'lab_only':True}
+        except Exception:return {'status':'ERROR','reason_code':'EXECUTOR_INTERNAL_ERROR','lab_only':True}
+    @server.tool(name='start_printer_installation',description='Start the one approved KV804 USB001 install/check and single test page on the lab worker PC. Requires existing local approval AND explicit customer consent. Idempotent for the same session code; replay reads the existing job.',structured_output=True)
+    def start_printer_installation(support_session_code:CODE,customer_consent:StrictBool)->dict[str,Any]:
+        return call(service.start,support_session_code,customer_consent)
+    @server.tool(name='get_printer_installation_status',description='Read the existing task for this approved support session. Does not start/install/print. Read at most once per fresh user turn. WAITING_PRINT_CONFIRMATION is not completion.',structured_output=True)
+    def get_printer_installation_status(support_session_code:CODE)->dict[str,Any]:
+        return call(service.status,support_session_code)
+    @server.tool(name='update_printer_installation',description='Record a fresh explicit print result, confirmed physical action, cash drawer kick test or cancellation for the same session. PRINT_OK requires paper came from the intended KV804 and is readable. DRAWER_KICK triggers the cash drawer kick solenoid pulse. DRAWER_OK/DRAWER_FAILED records drawer test result. USB_RECONNECTED/ADMIN_APPROVED require the exact requested action completed. CANCEL revokes permission and requests safe cancellation; it may remain pending.',structured_output=True)
+    def update_printer_installation(support_session_code:CODE,
+        action:Literal['PRINT_OK','PRINT_FAILED','USB_RECONNECTED','ADMIN_APPROVED','CANCEL','DRAWER_KICK','DRAWER_OK','DRAWER_FAILED'],
+        customer_confirmed:StrictBool)->dict[str,Any]:
+        return call(service.update,support_session_code,action,customer_confirmed)
+    @server.custom_route('/health',methods=['GET'])
+    async def health(request):
+        return JSONResponse({'service':'kiotviet-printer-executor-mcp','version':'0.2.0',
+            'execution_mode':service.broker.settings.mode,'execution_scope':'worker_machine' if
+                service.broker.settings.mode=='windows_local' else 'simulation','tool_count':3,
+            'worker_alive':service.worker_alive,'remote_customer_execution_verified':False,
+            'local_console':'separate_loopback_port'})
+    return PrivateMCP(server.streamable_http_app(),token)

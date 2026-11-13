@@ -1,0 +1,42 @@
+{
+  "enabled": false,
+  "validated": false,
+  "validation": {
+    "test_record": "REPLACE_WITH_LAB_TEST_RECORD",
+    "windows_version": "REPLACE_WITH_TESTED_VERSION",
+    "ultraviewer_version": "REPLACE_WITH_TESTED_VERSION",
+    "hardware_manager_version": "REPLACE_WITH_EXE_VERSION",
+    "printer_type": "RECEIPT",
+    "printer_model": "REPLACE_WITH_EXACT_SUPPORTED_MODEL",
+    "printer_port": "REPLACE_WITH_EXACT_PORT",
+    "print_surface": "REPLACE_WITH_VALIDATED_KIOTVIET_SALES_OR_TEST_SCREEN",
+    "connection_type": "USB",
+    "remote_input_delivery_verified": false,
+    "installer_transfer_verified": false
+  },
+  "connection": {
+    "ultraviewer_exe": "C:\\REPLACE\\UltraViewer_Desktop.exe",
+    "main_window_title_regex": "REPLACE_WITH_INSPECTED_LOCAL_TITLE",
+    "partner_id_selector": {},
+    "password_selector": {},
+    "connect_selector": {},
+    "remote_window_title_regex": "REPLACE_WITH_VERIFIED_REMOTE_TITLE_{partner_id}",
+    "expected_window_size": [1280, 800]
+  },
+  "installer": {
+    "local_path": "C:\\KiotVietAutomation\\installers\\KiotViet-Hardware-Manager-Web-Setup-1.0.13.exe",
+    "sha256": "7700a317c81d740c1f662fe75044259efb57e5bad120b3e502173e0e0d99e102"
+  },
+  "markers": {
+    "app_ready": "assets/app-ready.png",
+    "app_missing": "assets/app-missing.png",
+    "device_bound": "assets/exact-model-and-port.png",
+    "print_submitted": "assets/print-submitted.png"
+  },
+  "actions": {
+    "probe_app": [],
+    "install_app": [],
+    "check_printer": [],
+    "print_test": []
+  }
+}

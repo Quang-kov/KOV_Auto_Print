@@ -1,0 +1,27 @@
+{
+  "handle": 460696,
+  "title": "POS Printer Driver V8.204",
+  "window_class": "#32770",
+  "owned": true,
+  "texts": [
+    "Succeed !\nDo you want to printing test page?"
+  ],
+  "buttons": [
+    {
+      "id": 6,
+      "kind": "Button",
+      "label": "&Yes",
+      "visible": true,
+      "enabled": true,
+      "handle": 526196
+    },
+    {
+      "id": 7,
+      "kind": "Button",
+      "label": "&No",
+      "visible": true,
+      "enabled": true,
+      "handle": 395258
+    }
+  ]
+}

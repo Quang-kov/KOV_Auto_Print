@@ -1,0 +1,20 @@
+{
+  "version": "0.1.16",
+  "source_sha256": "fe9f08d8c060b3e7a7cf9f7af039a7f9c2bd049ce1e8fcdbf5a0e1bcef3e2a81",
+  "source_nodes": 35,
+  "source_edges": 97,
+  "candidate_nodes": 44,
+  "candidate_edges": 125,
+  "changed_existing_nodes": [
+    "node_01kta18gx3e04anw6s832zwhqr",
+    "node_01kta1enzne04anw8h2q2pkwka",
+    "node_01kta1q27de04anwashf654fhw"
+  ],
+  "tool_count": 7,
+  "capture_transport": "direct_webhook_arguments",
+  "capture_arguments_automatically_redacted": false,
+  "capture_enabled_default": false,
+  "remote_enabled_default": false,
+  "elevenlabs_runtime_validated": false,
+  "remote_runtime_validated": false
+}

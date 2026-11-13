@@ -1,0 +1,21 @@
+{
+  "scope": "only_reviewed_v010_disabled_probe_failure_before_install",
+  "approved_report_canonical_sha256": "a13602e3e82c8c97f636638c33a0ef674371c3248b447264301a83559a178548",
+  "previous_profile_sha256": "057ffdfe732f046996a3658afc11bef8b78deeab15519ca13191c9304c8dfded",
+  "exe_sha256": "738e4cd0d030b0e1b75c36738d94aa4f8d0ee0ee440626656ab92f1888ac1b08",
+  "identity": {
+    "pid": 20468,
+    "creation_filetime": 134357481244245562,
+    "window_handle": 591654,
+    "exe_sha256": "738e4cd0d030b0e1b75c36738d94aa4f8d0ee0ee440626656ab92f1888ac1b08"
+  },
+  "usb_instance_sha256": "efdf343e4825c562adaaf477cc4bf5fd6b0b00234bac236278605612989a33c2",
+  "expected_port": "USB001",
+  "previous_runner_version": "0.1.10",
+  "failure_reason": "CONTROL_DISABLED:usb_probe",
+  "previous_actions": [
+    "select:model",
+    "check_usb_port",
+    "acknowledge_usb_probe"
+  ]
+}

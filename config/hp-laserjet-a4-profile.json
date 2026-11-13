@@ -1,0 +1,17 @@
+{
+  "profile_version": "0.1.0",
+  "scope": "isolated_local_hp_laserjet_usb",
+  "printer_type": "DOCUMENT",
+  "paper_sizes": ["A4", "A5"],
+  "enabled": true,
+  "allow_dynamic_usb_port": true,
+  "queue": {
+    "Name": "HP LaserJet",
+    "DriverName": "HP LaserJet Pro",
+    "PortName": "USB001"
+  },
+  "usb_instance_sha256": "efdf343e4825c562adaaf477cc4bf5fd6b0b00234bac236278605612989a33c2",
+  "inner_exe_path": "assets/kv804-driver/POS Printer Driver V8.204.exe",
+  "combined_job_windows_runtime_validated": false,
+  "driver_install_components_windows_observed": true
+}

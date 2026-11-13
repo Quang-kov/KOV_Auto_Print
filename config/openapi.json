@@ -1,0 +1,985 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "KiotViet Printer Support PoC",
+    "version": "0.1.16"
+  },
+  "servers": [
+    {
+      "url": "http://127.0.0.1:8787"
+    }
+  ],
+  "paths": {
+    "/v1/jobs": {
+      "post": {
+        "operationId": "start_printer_support",
+        "summary": "Start a printer support job only after secure intake, consent and capability gates have passed.",
+        "security": [
+          {
+            "agent_auth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current job state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid typed input"
+          },
+          "401": {
+            "description": "Wrong role token"
+          },
+          "409": {
+            "description": "State or idempotency conflict"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "conversation_id": {
+                        "type": "string",
+                        "description": "Trusted conversation identifier supplied by integration middleware."
+                      },
+                      "remote_session_ref": {
+                        "type": "string",
+                        "description": "Reference returned by secure intake. Never use a password here."
+                      },
+                      "idempotency_key": {
+                        "type": "string",
+                        "description": "Stable key for this support request; never change on a repeated call."
+                      },
+                      "printer_type": {
+                        "type": "string",
+                        "description": "Type of printer the customer needs help with. Allowed values: RECEIPT, LABEL.",
+                        "enum": [
+                          "RECEIPT",
+                          "LABEL"
+                        ]
+                      },
+                      "app_installed_hint": {
+                        "type": "string",
+                        "description": "Customer's answer; worker independently checks the actual app. Allowed values: YES, NO, UNKNOWN."
+                      }
+                    },
+                    "required": [
+                      "conversation_id",
+                      "remote_session_ref",
+                      "idempotency_key",
+                      "printer_type"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "conversation_id": {
+                        "type": "string",
+                        "description": "Trusted conversation identifier supplied by integration middleware."
+                      },
+                      "idempotency_key": {
+                        "type": "string",
+                        "description": "Stable key for this support request; never change on a repeated call."
+                      },
+                      "printer_type": {
+                        "type": "string",
+                        "description": "Type of printer the customer needs help with. Allowed values: RECEIPT, LABEL.",
+                        "enum": [
+                          "RECEIPT"
+                        ]
+                      },
+                      "app_installed_hint": {
+                        "type": "string",
+                        "description": "Customer's answer; worker independently checks the actual app. Allowed values: YES, NO, UNKNOWN."
+                      },
+                      "local_session_ref": {
+                        "type": "string",
+                        "description": "Reference returned by secure intake. Never use a password here."
+                      }
+                    },
+                    "required": [
+                      "conversation_id",
+                      "local_session_ref",
+                      "idempotency_key",
+                      "printer_type"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "description": "In windows_remote mode, /v1/rpa/prepare is mandatory. Use its session reference, stable request key and app hint. The broker rechecks readiness before enqueue and claim. Local/simulation contracts are separate; HTTP success is not physical print verification."
+      }
+    },
+    "/v1/jobs/{job_id}": {
+      "get": {
+        "operationId": "get_printer_support_status",
+        "summary": "Read the current job state. Do not interpret QUEUED or a successful HTTP response as hardware success.",
+        "security": [
+          {
+            "agent_auth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current job state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid typed input"
+          },
+          "401": {
+            "description": "Wrong role token"
+          },
+          "409": {
+            "description": "State or idempotency conflict"
+          }
+        },
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "conversation_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/v1/jobs/{job_id}/resume": {
+      "post": {
+        "operationId": "resume_printer_support",
+        "summary": "Resume the same job after the requested physical action or permission has been completed.",
+        "security": [
+          {
+            "agent_auth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current job state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid typed input"
+          },
+          "401": {
+            "description": "Wrong role token"
+          },
+          "409": {
+            "description": "State or idempotency conflict"
+          }
+        },
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "conversation_id": {
+                    "type": "string",
+                    "description": "Trusted conversation identifier supplied by integration middleware."
+                  },
+                  "action_code": {
+                    "type": "string",
+                    "description": "Exact customer_action.code returned by the job. Allowed values: RECONNECT_USB, ADMIN_APPROVAL."
+                  },
+                  "customer_done": {
+                    "type": "boolean",
+                    "description": "True only after the customer explicitly confirms the requested action."
+                  }
+                },
+                "required": [
+                  "conversation_id",
+                  "action_code",
+                  "customer_done"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/jobs/{job_id}/cancel": {
+      "post": {
+        "operationId": "cancel_printer_support",
+        "summary": "Request cancellation. Running critical actions finish at a safe boundary; cancel_requested is not yet cancelled.",
+        "security": [
+          {
+            "agent_auth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current job state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid typed input"
+          },
+          "401": {
+            "description": "Wrong role token"
+          },
+          "409": {
+            "description": "State or idempotency conflict"
+          }
+        },
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "conversation_id": {
+                    "type": "string",
+                    "description": "Trusted conversation identifier supplied by integration middleware."
+                  }
+                },
+                "required": [
+                  "conversation_id"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/jobs/{job_id}/confirm-print": {
+      "post": {
+        "operationId": "confirm_printer_test",
+        "summary": "Record the customer's print result only in WAITING_PRINT_CONFIRMATION. A failed print requires human follow-up.",
+        "security": [
+          {
+            "agent_auth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current job state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid typed input"
+          },
+          "401": {
+            "description": "Wrong role token"
+          },
+          "409": {
+            "description": "State or idempotency conflict"
+          }
+        },
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "conversation_id": {
+                    "type": "string",
+                    "description": "Trusted conversation identifier supplied by integration middleware."
+                  },
+                  "printed_correctly": {
+                    "type": "boolean",
+                    "description": "Customer explicitly confirms correct physical output from the intended printer; never infer from a print job disappearing."
+                  }
+                },
+                "required": [
+                  "conversation_id",
+                  "printed_correctly"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/sessions": {
+      "post": {
+        "operationId": "secure_remote_intake",
+        "summary": "KMS/operator only. NEVER attach this credential endpoint to the LLM.",
+        "security": [
+          {
+            "intake_auth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "conversation_id": {
+                    "type": "string"
+                  },
+                  "ultraviewer_id": {
+                    "type": "string",
+                    "pattern": "^[0-9]{6,15}$"
+                  },
+                  "ultraviewer_password": {
+                    "type": "string",
+                    "writeOnly": true
+                  },
+                  "customer_consent": {
+                    "type": "boolean"
+                  },
+                  "simulation_scenario": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "conversation_id",
+                  "ultraviewer_id",
+                  "ultraviewer_password",
+                  "customer_consent"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Opaque session reference; no password"
+          }
+        }
+      }
+    },
+    "/v1/worker/claim": {
+      "post": {
+        "operationId": "claim_worker_job",
+        "summary": "Worker-only endpoint. May return short-lived connection credentials; never expose to agent.",
+        "security": [
+          {
+            "worker_auth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "worker_id": {
+                    "type": "string"
+                  },
+                  "profile_sha256": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  },
+                  "remote_runtime_ready": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "worker_id"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "One leased job or null"
+          }
+        }
+      }
+    },
+    "/v1/worker/{job_id}/heartbeat": {
+      "post": {
+        "operationId": "worker_heartbeat",
+        "security": [
+          {
+            "worker_auth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "worker_id": {
+                    "type": "string"
+                  },
+                  "lease_token": {
+                    "type": "string",
+                    "writeOnly": true
+                  }
+                },
+                "required": [
+                  "worker_id",
+                  "lease_token"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Broker state or worker acknowledgement"
+          },
+          "401": {
+            "description": "Wrong role token"
+          },
+          "409": {
+            "description": "Invalid state or stale lease"
+          }
+        },
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/v1/worker/{job_id}/events": {
+      "post": {
+        "operationId": "worker_event",
+        "security": [
+          {
+            "worker_auth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "worker_id": {
+                    "type": "string"
+                  },
+                  "lease_token": {
+                    "type": "string",
+                    "writeOnly": true
+                  },
+                  "status": {
+                    "type": "string"
+                  },
+                  "reason_code": {
+                    "type": "string"
+                  },
+                  "printer_bound": {
+                    "type": "boolean"
+                  },
+                  "print_attempted": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "worker_id",
+                  "lease_token",
+                  "status"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Broker state or worker acknowledgement"
+          },
+          "401": {
+            "description": "Wrong role token"
+          },
+          "409": {
+            "description": "Invalid state or stale lease"
+          }
+        },
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/v1/workers/reset": {
+      "post": {
+        "operationId": "reset_desktop_worker",
+        "security": [
+          {
+            "intake_auth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "worker_id": {
+                    "type": "string"
+                  },
+                  "desktop_checked": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "worker_id",
+                  "desktop_checked"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Broker state or worker acknowledgement"
+          },
+          "401": {
+            "description": "Wrong role token"
+          },
+          "409": {
+            "description": "Invalid state or stale lease"
+          }
+        }
+      }
+    },
+    "/health": {
+      "get": {
+        "operationId": "health",
+        "responses": {
+          "200": {
+            "description": "Service version/mode; not proof of hardware readiness"
+          }
+        }
+      }
+    },
+    "/v1/local-sessions": {
+      "post": {
+        "operationId": "secure_local_intake",
+        "summary": "Trusted intake binds customer consent to this worker machine. Not an LLM tool.",
+        "security": [
+          {
+            "intake_auth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "conversation_id": {
+                    "type": "string"
+                  },
+                  "customer_consent": {
+                    "type": "boolean"
+                  },
+                  "target_worker_id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "conversation_id",
+                  "customer_consent",
+                  "target_worker_id"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Opaque local session reference and execution_scope=worker_machine"
+          },
+          "409": {
+            "description": "Wrong mode, worker or missing consent"
+          }
+        }
+      }
+    },
+    "/v1/rpa/prepare": {
+      "post": {
+        "operationId": "prepare_printer_rpa",
+        "security": [
+          {
+            "agent_auth": []
+          }
+        ],
+        "summary": "Preflight only; creates a stable request key. Does not connect, install or print.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "conversation_id": {
+                    "type": "string"
+                  },
+                  "remote_session_ref": {
+                    "type": "string"
+                  },
+                  "printer_type": {
+                    "type": "string",
+                    "enum": [
+                      "RECEIPT",
+                      "LABEL"
+                    ]
+                  },
+                  "printer_model": {
+                    "type": "string"
+                  },
+                  "connection_type": {
+                    "type": "string",
+                    "enum": [
+                      "USB",
+                      "LAN",
+                      "OTHER",
+                      "UNKNOWN"
+                    ]
+                  },
+                  "platform": {
+                    "type": "string",
+                    "enum": [
+                      "WINDOWS",
+                      "MAC",
+                      "OTHER",
+                      "UNKNOWN"
+                    ]
+                  },
+                  "windows_version": {
+                    "type": "string",
+                    "enum": [
+                      "WINDOWS_11_X64",
+                      "OTHER",
+                      "UNKNOWN"
+                    ]
+                  },
+                  "app_installed_hint": {
+                    "type": "string",
+                    "enum": [
+                      "YES",
+                      "NO",
+                      "UNKNOWN"
+                    ]
+                  },
+                  "customer_consent": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "conversation_id",
+                  "printer_type",
+                  "printer_model",
+                  "connection_type",
+                  "platform",
+                  "windows_version",
+                  "customer_consent"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "READY or UNAVAILABLE; unavailable clears session/key readiness",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemotePreparation"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid typed input"
+          },
+          "401": {
+            "description": "Wrong role token"
+          }
+        }
+      }
+    },
+    "/v1/remote-access/capture": {
+      "post": {
+        "operationId": "capture_remote_access",
+        "security": [
+          {
+            "capture_auth": []
+          }
+        ],
+        "summary": "Scoped transient credential capture only; no remote connection, install or print. One session per conversation, exact replay is idempotent.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "conversation_id": {
+                    "type": "string"
+                  },
+                  "ultraviewer_id": {
+                    "type": "string",
+                    "pattern": "^[0-9]{6,15}$"
+                  },
+                  "ultraviewer_password": {
+                    "type": "string",
+                    "writeOnly": true
+                  },
+                  "customer_consent": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "conversation_id",
+                  "ultraviewer_id",
+                  "ultraviewer_password",
+                  "customer_consent"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Opaque remote_session_ref, conversation_id, expires_at, status=CAPTURED, rpa_access_captured=true; no credentials"
+          },
+          "400": {
+            "description": "Invalid typed input"
+          },
+          "401": {
+            "description": "Wrong or unconfigured capture token"
+          },
+          "409": {
+            "description": "Disabled capture, missing consent, conflicting credentials, consumed/expired session or reused case"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "JobStatus": {
+        "type": "object",
+        "properties": {
+          "job_id": {
+            "type": "string",
+            "nullable": true
+          },
+          "conversation_id": {
+            "type": "string",
+            "nullable": true
+          },
+          "execution_mode": {
+            "type": "string",
+            "nullable": true
+          },
+          "execution_scope": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "type": "string",
+            "nullable": true
+          },
+          "reason_code": {
+            "type": "string",
+            "nullable": true
+          },
+          "message": {
+            "type": "string",
+            "nullable": true
+          },
+          "resolution": {
+            "type": "string",
+            "nullable": true
+          },
+          "simulation_warning": {
+            "type": "string",
+            "nullable": true
+          },
+          "cancel_requested": {
+            "type": "boolean"
+          },
+          "print_attempted": {
+            "type": "boolean"
+          },
+          "driver_install_attempted": {
+            "type": "boolean"
+          },
+          "customer_confirmed": {
+            "type": "boolean"
+          },
+          "physical_print_verified": {
+            "type": "boolean"
+          },
+          "customer_action": {
+            "type": "object",
+            "nullable": true,
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "RemotePreparation": {
+        "type": "object",
+        "properties": {
+          "rpa_readiness": {
+            "type": "string",
+            "nullable": false
+          },
+          "rpa_session_ref": {
+            "type": "string",
+            "nullable": false
+          },
+          "rpa_request_key": {
+            "type": "string",
+            "nullable": false
+          },
+          "rpa_app_installed_hint": {
+            "type": "string",
+            "nullable": false
+          },
+          "execution_mode": {
+            "type": "string",
+            "nullable": false
+          },
+          "execution_scope": {
+            "type": "string",
+            "nullable": false
+          },
+          "rpa_reason_code": {
+            "type": "string",
+            "nullable": true
+          },
+          "rpa_remote_ready": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "securitySchemes": {
+      "agent_auth": {
+        "type": "http",
+        "scheme": "bearer"
+      },
+      "intake_auth": {
+        "type": "http",
+        "scheme": "bearer"
+      },
+      "worker_auth": {
+        "type": "http",
+        "scheme": "bearer"
+      },
+      "capture_auth": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    }
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "handle": 591406,
+  "title": "POS Printer Driver V8.204",
+  "window_class": "#32770",
+  "owned": true,
+  "texts": [
+    "Your USB printer's Port is :\r\n\tUSB001 ;\r\n"
+  ],
+  "buttons": [
+    {
+      "id": 2,
+      "kind": "Button",
+      "label": "OK",
+      "visible": true,
+      "enabled": true,
+      "handle": 656944
+    }
+  ]
+}

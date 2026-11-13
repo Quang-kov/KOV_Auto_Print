@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Supported visual action types (trusted technician profile only)",
+  "oneOf": [
+    {"type":"object","required":["op","image"],"properties":{"op":{"enum":["wait_image","click_image"]},"image":{"type":"string"},"confidence":{"type":"number","minimum":0.90,"maximum":0.999},"timeout_seconds":{"type":"integer","minimum":1,"maximum":120},"on_timeout":{"enum":["UI_NOT_RECOGNIZED","ADMIN_APPROVAL","RECONNECT_USB"]}},"additionalProperties":false},
+    {"type":"object","required":["op","text"],"properties":{"op":{"const":"type_text"},"text":{"type":"string","maxLength":2000}},"additionalProperties":false},
+    {"type":"object","required":["op","keys"],"properties":{"op":{"const":"press_keys"},"keys":{"type":"array","minItems":1,"maxItems":3,"items":{"type":"string"}}},"additionalProperties":false},
+    {"type":"object","required":["op","action","window_title_regex","selector"],"properties":{"op":{"const":"local_uia"},"action":{"enum":["invoke","set_verified_installer_path","wait_visible","wait_gone"]},"window_title_regex":{"type":"string","minLength":1},"selector":{"type":"object","minProperties":1,"properties":{"auto_id":{"type":"string"},"title":{"type":"string"},"control_type":{"type":"string"},"class_name":{"type":"string"},"found_index":{"type":"integer"}},"additionalProperties":false},"timeout_seconds":{"type":"integer","minimum":1,"maximum":120}},"additionalProperties":false}
+  ]
+}

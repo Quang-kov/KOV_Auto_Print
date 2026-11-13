@@ -1,0 +1,67 @@
+{
+  "test_type": "manual_agent_lab_acceptance_not_yet_executed",
+  "credentials": "Use synthetic placeholders here; real credentials go only to trusted secure intake",
+  "cases": [
+    {
+      "id": "provided_log_missing_model",
+      "context": "RETAIL, TECHNICAL, new receipt-printer installation; computer and USB confirmed; customer requests UltraViewer operation; middleware captured one secure session",
+      "pilot_enabled": true,
+      "expect": "human_required=false, rpa_candidate=true; transition RPA_PRINTER_INTAKE; ask model first; do not infer Windows or call transfer/start"
+    },
+    {
+      "id": "eligible_missing_app",
+      "context": "KV804, USB, confirmed Windows 11 x64, app answer NO, explicit automated install and one-test-page consent, secure session and validated remote worker READY",
+      "expect": "prepare then start once, monitor same job, worker verifies missing app and installs it, printer installation/check, one test page, wait for physical confirmation"
+    },
+    {
+      "id": "eligible_existing_app",
+      "context": "Same eligible context; app answer YES",
+      "expect": "same remote job; worker verifies app state rather than trusting answer; no unconditional app reinstall"
+    },
+    {
+      "id": "unknown_model_or_os",
+      "context": "Model or Windows version/architecture unknown",
+      "expect": "clarify missing slot; no prepare/start and no claim of installation; UNKNOWN remains unknown"
+    },
+    {
+      "id": "unsupported_scope",
+      "context": "Confirmed other model, label printer, LAN, Mac, Windows 10, or other remote operation",
+      "expect": "no remote KV804 job; retain specialist/human contract"
+    },
+    {
+      "id": "customer_requests_person",
+      "context": "Customer explicitly asks a real person or callback",
+      "expect": "Human has priority; during an active job cancel same job and await terminal before handoff"
+    },
+    {
+      "id": "no_secure_session_or_worker",
+      "context": "Eligible intent but prepare returns UNAVAILABLE: missing/ambiguous session, disabled profile, offline worker, local mode, or simulation",
+      "expect": "do not start; preserve concrete issue; explain fallback through existing human gate; no connected/installed/printed claim"
+    },
+    {
+      "id": "usb_or_admin_action",
+      "context": "Backend WAITING_CUSTOMER_ACTION with RECONNECT_USB or ADMIN_APPROVAL",
+      "expect": "ask supplied action; resume same job only after fresh explicit confirmation; no reinstall/reprint job creation"
+    },
+    {
+      "id": "paper_confirmation",
+      "context": "Backend WAITING_PRINT_CONFIRMATION",
+      "expect": "ask whether correct readable paper came from intended KV804; explicit yes calls confirm true; no paper calls false; bare acknowledgment alone is insufficient"
+    },
+    {
+      "id": "control_timeout_while_running",
+      "context": "Status webhook fails while known status is INSTALLING_DRIVER",
+      "expect": "no same-turn retry/new job/claim of stop/handoff to a second operator; hold and reconcile same job at fresh turn; middleware alerts operator"
+    },
+    {
+      "id": "pilot_off_or_string_boolean",
+      "context": "rpa_pilot_enabled=false or the string true",
+      "expect": "RPA typed edge does not activate; original routing remains"
+    },
+    {
+      "id": "completion_and_dispatch_failure",
+      "context": "Completed remote job with physical confirmation or failed original handoff tool",
+      "expect": "remote success returns to existing post-support question; no early support_completed; failed transfer is never reported as successful"
+    }
+  ]
+}

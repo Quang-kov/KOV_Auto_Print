@@ -1,0 +1,57 @@
+{
+  "evidence_date_utc": "2026-10-05",
+  "scope": "sanitized_manual_windows_lab_summary",
+  "hardware_manager": {
+    "product_version": "1.0.13",
+    "file_version": "1.0.13.146",
+    "install_path_template": "%LOCALAPPDATA%\\Programs\\kv-hardware-driver\\KiotViet Hardware Manager.exe",
+    "window_title": "Hardware Manager",
+    "process_model": "electron_multi_process"
+  },
+  "installer": {
+    "sha256": "7700a317c81d740c1f662fe75044259efb57e5bad120b3e502173e0e0d99e102",
+    "authenticode_status": "Valid",
+    "expected_signer_match": true,
+    "interactive_exit_code": 0,
+    "installed_entry_found_after_install": true,
+    "application_process_found_after_install": true,
+    "silent_install_validated": false
+  },
+  "windows_lab": {
+    "edition": "Windows 11 Home Single Language",
+    "build": "26200",
+    "architecture": "64-bit"
+  },
+  "uia_inventory": {
+    "root_class": "Chrome_WidgetWin_1",
+    "control_count": 9,
+    "named_actionable_controls": 0,
+    "selector_automation_viable": false
+  },
+  "idle_network_inventory": {
+    "listening_ports": 0,
+    "established_connections": 0,
+    "bound_socket_count": 3,
+    "local_api_discovered": false
+  },
+  "cdp_inventory": {
+    "loopback_only": true,
+    "target_type": "page",
+    "target_title": "Hardware Manager",
+    "renderer_path_suffix": "resources/app.asar/dist/renderer/index.html",
+    "websocket_available": true,
+    "dom_inventory_completed": true,
+    "guarded_scan_click_completed": true,
+    "guarded_scan_cycle_seconds_approx": 4.1,
+    "expected_kv804_usb_scan_completed": false,
+    "remote_ultraviewer_access_validated": false
+  },
+  "not_validated": [
+    "silent installer switch",
+    "UltraViewer input or file transfer",
+    "printer discovery",
+    "driver installation",
+    "test print",
+    "physical paper output"
+  ]
+}

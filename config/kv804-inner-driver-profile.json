@@ -1,0 +1,151 @@
+{
+  "profile_version": "0.1.11",
+  "scope": "local_windows_11_x64_kv804_usb_lab_only",
+  "outer_installer_sha256": "02ccefb8ed84a685ed86ca699db2e1285bab643b9eedca9bda95a45b3c861703",
+  "exe_name": "POS Printer Driver V8.204.exe",
+  "exe_sha256": "738e4cd0d030b0e1b75c36738d94aa4f8d0ee0ee440626656ab92f1888ac1b08",
+  "default_exe_path": "C:\\POS Printer Driver V8.205\\POS Printer Driver V8.204.exe",
+  "payload_files": [
+    {
+      "relative_path": "Windows x64/KV804.GPD",
+      "sha256_allowed": [
+        "eadd2beb54a85b098df65d600792ce855135aa87f120c3c5e9caf07dd101b652"
+      ]
+    },
+    {
+      "relative_path": "Windows x64/KV804.dll",
+      "sha256_allowed": [
+        "eb744143199138d22d5807bcd20fb5aba9a44feebd8a185855d14dd39a9a5822"
+      ]
+    },
+    {
+      "relative_path": "Windows x64/KV804.ini",
+      "sha256_allowed": [
+        "077dc50a98036bc0a75dc1d251a76235107cd8df2c0bb62aee5c0596c51f7c33"
+      ]
+    },
+    {
+      "relative_path": "Windows x64/KV804RES.dll",
+      "sha256_allowed": [
+        "2d7b3feaafef3ee5c522e61856c2bb00d30ecbbda0342b6d44bbded553413697"
+      ]
+    },
+    {
+      "relative_path": "Windows x64/STDNAMES.GPD",
+      "sha256_allowed": [
+        "b5e8e0c7339ef73f4dd20e2570ee2c79f06ca983f74d175dbe90c0319c70ce3a"
+      ]
+    },
+    {
+      "relative_path": "Windows x64/TTFSUB.GPD",
+      "sha256_allowed": [
+        "21e931a8cafa74d97694c82ddd2a11184d971f85594372ae6740e33326aab075"
+      ]
+    },
+    {
+      "relative_path": "Windows x64/UNIDRV.DLL",
+      "sha256_allowed": [
+        "456c196dd939abc7a069099eb9a79e4da6db8964c6e05b2915dc8f8a867b7846"
+      ]
+    },
+    {
+      "relative_path": "Windows x64/UNIDRV.HLP",
+      "sha256_allowed": [
+        "0c02b226be4e7397f8c98799e58b0a512515e462ccdaac04edc10e3e1091c011"
+      ]
+    },
+    {
+      "relative_path": "Windows x64/UNIDRVUI.DLL",
+      "sha256_allowed": [
+        "7743298cfb238fc55f5c73696aba2096d22bd9c4be382103626ce6942eec7ae7"
+      ]
+    },
+    {
+      "relative_path": "Windows x64/UNIRES.DLL",
+      "sha256_allowed": [
+        "9cd1510730754024799fa102b98171c007832c1dd57fe02957b040d91e7166a8"
+      ]
+    }
+  ],
+  "window_titles": [
+    "Install Configuration",
+    "安装配置"
+  ],
+  "window_class": "#32770",
+  "controls": {
+    "os": {
+      "id": 1021,
+      "kind": "RadioButton",
+      "labels": [
+        "Windows 11"
+      ]
+    },
+    "connection": {
+      "id": 1034,
+      "kind": "RadioButton",
+      "labels": [
+        "USB"
+      ]
+    },
+    "model": {
+      "id": 1011,
+      "kind": "RadioButton",
+      "labels": [
+        "KV804"
+      ]
+    },
+    "default_printer": {
+      "id": 1018,
+      "kind": "CheckBox",
+      "labels": [
+        "Set Default Printer",
+        "是否设置成默认打印机"
+      ]
+    },
+    "usb_probe": {
+      "id": 1027,
+      "kind": "Button",
+      "labels": [
+        "Check USB Port",
+        "检测USB端口"
+      ]
+    },
+    "install": {
+      "id": 1019,
+      "kind": "Button",
+      "labels": [
+        "Install Now",
+        "开始安装"
+      ]
+    },
+    "cancel": {
+      "id": 1020,
+      "kind": "Button",
+      "labels": [
+        "Cancel"
+      ]
+    }
+  },
+  "usb_physical_instance_prefix": "USB\\VID_1FC9&PID_2016",
+  "runtime_selectors_validated": false,
+  "physical_print_verified": false,
+  "runtime_main_controls_observed": true,
+  "usb_probe_dialog": {
+    "window_class": "#32770",
+    "titles": [
+      "POS Printer Driver V8.204"
+    ],
+    "message_pattern": "Your USB printer's Port is\\s*:\\s*(USB\\d{3,})\\s*;?\\s*",
+    "ack": {
+      "id": 2,
+      "kind": "Button",
+      "labels": [
+        "OK"
+      ]
+    },
+    "observed_at_utc": "2026-10-06T07:44:08.979382+00:00",
+    "ack_click_windows_validated": true,
+    "ack_validated_at_utc": "2026-10-06T08:15:41.203352+00:00"
+  },
+  "enabled_control_policy": "require_only_controls_used_by_current_action"
+}

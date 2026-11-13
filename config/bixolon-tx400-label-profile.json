@@ -1,0 +1,21 @@
+{
+  "profile_version": "0.1.0",
+  "scope": "isolated_local_bixolon_tx400_usb",
+  "printer_type": "LABEL",
+  "enabled": true,
+  "allow_dynamic_usb_port": true,
+  "supported_label_sizes": [
+    {"name": "2_tem_72x22", "width_mm": 72, "height_mm": 22, "gap_mm": 2, "description": "Tem 2 hang 72x22mm (35x22 moi con)"},
+    {"name": "3_tem_104x22", "width_mm": 104, "height_mm": 22, "gap_mm": 2, "description": "Tem 3 hang 104x22mm"},
+    {"name": "1_tem_50x30", "width_mm": 50, "height_mm": 30, "gap_mm": 2, "description": "Tem 1 hang 50x30mm"}
+  ],
+  "queue": {
+    "Name": "BIXOLON SLP-TX400",
+    "DriverName": "BIXOLON SLP-TX400",
+    "PortName": "USB001"
+  },
+  "usb_instance_sha256": "efdf343e4825c562adaaf477cc4bf5fd6b0b00234bac236278605612989a33c2",
+  "inner_exe_path": "assets/kv804-driver/POS Printer Driver V8.204.exe",
+  "combined_job_windows_runtime_validated": false,
+  "driver_install_components_windows_observed": true
+}
