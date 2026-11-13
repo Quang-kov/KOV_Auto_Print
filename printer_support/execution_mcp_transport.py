@@ -64,6 +64,35 @@ def create_app(service, token):
         action:Literal['PRINT_OK','PRINT_FAILED','USB_RECONNECTED','ADMIN_APPROVED','CANCEL','DRAWER_KICK','DRAWER_OK','DRAWER_FAILED'],
         customer_confirmed:StrictBool)->dict[str,Any]:
         return call(service.update,support_session_code,action,customer_confirmed)
+    @server.custom_route('/api/tools/start_printer_installation', methods=['POST'])
+    async def rest_start(request):
+        try: data = await request.json()
+        except Exception: return JSONResponse({'error':'INVALID_JSON'}, status_code=400)
+        code = data.get('support_session_code') or data.get('pin') or data.get('session_code')
+        consent = bool(data.get('customer_consent', True))
+        return JSONResponse(call(service.start, code, consent))
+
+    @server.custom_route('/api/tools/get_printer_installation_status', methods=['POST', 'GET'])
+    async def rest_status(request):
+        code = None
+        if request.method == 'POST':
+            try:
+                data = await request.json()
+                code = data.get('support_session_code') or data.get('pin') or data.get('session_code')
+            except Exception: pass
+        if not code:
+            code = request.query_params.get('support_session_code') or request.query_params.get('pin')
+        return JSONResponse(call(service.status, code))
+
+    @server.custom_route('/api/tools/update_printer_installation', methods=['POST'])
+    async def rest_update(request):
+        try: data = await request.json()
+        except Exception: return JSONResponse({'error':'INVALID_JSON'}, status_code=400)
+        code = data.get('support_session_code') or data.get('pin') or data.get('session_code')
+        action = data.get('action', 'PRINT_OK')
+        confirmed = bool(data.get('customer_confirmed', True))
+        return JSONResponse(call(service.update, code, action, confirmed))
+
     @server.custom_route('/health',methods=['GET'])
     async def health(request):
         return JSONResponse({'service':'kiotviet-printer-executor-mcp','version':'0.2.0',

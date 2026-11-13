@@ -1,0 +1,150 @@
+[
+  {
+    "tool_config": {
+      "type": "webhook",
+      "name": "start_printer_installation",
+      "description": "Kích hoạt kiểm tra và khắc phục tự động máy in, két tiền, cổng kết nối và dọn hàng đợi Windows Spooler qua mã PIN 6 số do khách hàng cung cấp từ ứng dụng KiotViet Auto Print.",
+      "api_schema": {
+        "url": "https://REPLACE_WITH_YOUR_TUNNEL_URL/api/tools/start_printer_installation",
+        "method": "POST",
+        "path_params_schema": {},
+        "query_params_schema": null,
+        "request_body_schema": {
+          "type": "object",
+          "properties": {
+            "support_session_code": {
+              "type": "string",
+              "description": "Mã PIN 6 số hiển thị trên ứng dụng KiotViet Auto Print (ví dụ: 313584). Tuyệt đối không dùng mật khẩu UltraViewer/tài khoản."
+            },
+            "customer_consent": {
+              "type": "boolean",
+              "description": "Xác nhận khách hàng đã đồng ý cho công cụ kiểm tra và xử lý lỗi in (mặc định true)."
+            }
+          },
+          "required": [
+            "support_session_code"
+          ]
+        },
+        "request_headers": {
+          "Authorization": {
+            "secret_id": "REPLACE_WITH_MCP_BEARER_TOKEN"
+          },
+          "Content-Type": "application/json"
+        }
+      },
+      "response_timeout_secs": 25,
+      "assignments": [
+        {
+          "dynamic_variable": "printer_job_status",
+          "value_path": "status",
+          "source": "response",
+          "preserve_native_type": true
+        },
+        {
+          "dynamic_variable": "printer_job_id",
+          "value_path": "job_id",
+          "source": "response",
+          "preserve_native_type": true
+        }
+      ]
+    }
+  },
+  {
+    "tool_config": {
+      "type": "webhook",
+      "name": "get_printer_installation_status",
+      "description": "Đọc trạng thái xử lý hiện tại của công việc khắc phục lỗi in theo mã PIN. Đọc tối đa 1 lần mỗi lượt chat.",
+      "api_schema": {
+        "url": "https://REPLACE_WITH_YOUR_TUNNEL_URL/api/tools/get_printer_installation_status",
+        "method": "POST",
+        "path_params_schema": {},
+        "query_params_schema": null,
+        "request_body_schema": {
+          "type": "object",
+          "properties": {
+            "support_session_code": {
+              "type": "string",
+              "description": "Mã PIN 6 số của phiên hỗ trợ."
+            }
+          },
+          "required": [
+            "support_session_code"
+          ]
+        },
+        "request_headers": {
+          "Authorization": {
+            "secret_id": "REPLACE_WITH_MCP_BEARER_TOKEN"
+          },
+          "Content-Type": "application/json"
+        }
+      },
+      "response_timeout_secs": 15,
+      "assignments": [
+        {
+          "dynamic_variable": "printer_job_status",
+          "value_path": "status",
+          "source": "response",
+          "preserve_native_type": true
+        }
+      ]
+    }
+  },
+  {
+    "tool_config": {
+      "type": "webhook",
+      "name": "update_printer_installation",
+      "description": "Ghi nhận kết quả in test hoặc kích mở két tiền từ phản hồi thực tế của khách hàng (PRINT_OK, PRINT_FAILED, DRAWER_KICK, DRAWER_OK, DRAWER_FAILED, CANCEL).",
+      "api_schema": {
+        "url": "https://REPLACE_WITH_YOUR_TUNNEL_URL/api/tools/update_printer_installation",
+        "method": "POST",
+        "path_params_schema": {},
+        "query_params_schema": null,
+        "request_body_schema": {
+          "type": "object",
+          "properties": {
+            "support_session_code": {
+              "type": "string",
+              "description": "Mã PIN 6 số của phiên hỗ trợ."
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "PRINT_OK",
+                "PRINT_FAILED",
+                "DRAWER_KICK",
+                "DRAWER_OK",
+                "DRAWER_FAILED",
+                "USB_RECONNECTED",
+                "CANCEL"
+              ],
+              "description": "Hành động cập nhật kết quả: PRINT_OK khi giấy in ra chuẩn, DRAWER_KICK để thử nảy két, DRAWER_OK khi két bung thành công."
+            },
+            "customer_confirmed": {
+              "type": "boolean",
+              "description": "Khách hàng đã xác nhận kết quả bằng mắt thấy (mặc định true)."
+            }
+          },
+          "required": [
+            "support_session_code",
+            "action"
+          ]
+        },
+        "request_headers": {
+          "Authorization": {
+            "secret_id": "REPLACE_WITH_MCP_BEARER_TOKEN"
+          },
+          "Content-Type": "application/json"
+        }
+      },
+      "response_timeout_secs": 15,
+      "assignments": [
+        {
+          "dynamic_variable": "printer_job_status",
+          "value_path": "status",
+          "source": "response",
+          "preserve_native_type": true
+        }
+      ]
+    }
+  }
+]
