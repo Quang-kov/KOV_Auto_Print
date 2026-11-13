@@ -27,3 +27,8 @@ $RECYCLE.BIN/
 .idea/
 *.swp
 *.swo
+
+# Build & PyInstaller artifacts
+build/
+dist/
+*.spec
