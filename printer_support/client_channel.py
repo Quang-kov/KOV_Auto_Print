@@ -162,8 +162,29 @@ class ClientChannel:
                     "UPDATE jobs SET worker=?,lease=?,lease_until=?,updated=? WHERE id=?",
                     (reg['client_id'], lease, now + self.broker.settings.lease_seconds, now, job['id']))
                 self.broker._event(job['id'], 'CONNECTING', 'CLIENT_APP_CLAIMED')
+                target_row = self.broker.db.execute(
+                    'SELECT device_id,display_name,category,connection,port FROM job_targets WHERE job_id=?',
+                    (job['id'],)).fetchone()
+                target_device = None
+                target_device_id = None
+                if target_row is not None:
+                    target_device_id = target_row['device_id']
+                    target_device = {
+                        'device_id': target_row['device_id'],
+                        'display_name': target_row['display_name'],
+                        'category': target_row['category'],
+                        'connection': target_row['connection'],
+                        'port': target_row['port'],
+                    }
+                    # Enrich from registered detected_devices if available
+                    for d in self._devices_of(reg):
+                        if d.get('device_id') == target_device_id:
+                            target_device = dict(d)
+                            break
                 return {'commands': [], 'job': {'job_id': job['id'], 'lease_token': lease,
-                                                'status': 'CONNECTING'},
+                                                'status': 'CONNECTING',
+                                                'target_device_id': target_device_id,
+                                                'target_device': target_device},
                         'session': self._session_view(reg)}
         return {'commands': [], 'job': None, 'session': self._session_view(reg)}
 
