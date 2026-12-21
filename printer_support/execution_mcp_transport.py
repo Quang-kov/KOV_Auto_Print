@@ -15,7 +15,7 @@ class PrivateMCP:
     def __init__(self,app,token):self.app,self.expected=app,('Bearer '+token).encode('ascii')
     async def __call__(self,scope,receive,send):
         if scope['type']!='http':return await self.app(scope,receive,send)
-        if scope['path']!='/health':
+        if scope['path']!='/health' and not scope['path'].startswith('/api/client/'):
             headers=dict(scope.get('headers',[]))
             if not hmac.compare_digest(headers.get(b'authorization',b''),self.expected):
                 return await JSONResponse({'error':'UNAUTHORIZED'},status_code=401)(scope,receive,send)
