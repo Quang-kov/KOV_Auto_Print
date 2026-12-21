@@ -6,6 +6,7 @@ from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.responses import JSONResponse
 from .service import Problem
+from .client_channel import ClientChannel
 
 CODE=Annotated[StrictStr,Field(pattern=r'^(ps_[a-f0-9]{32}|[0-9]{6})$',
     description='Temporary support session code or 6-digit PIN. Never guess it or reuse a different session.')]
@@ -49,6 +50,7 @@ def create_app(service, token):
         instructions='One operator-approved KV804 USB001 lab task. No UltraViewer or customer remote execution. Use an issued session code. Start once, read status at most once per customer turn, never infer physical output. Simulation is never real print success.',
         transport_security=TransportSecuritySettings(allowed_hosts=['127.0.0.1:*','localhost:*'],
             allowed_origins=['http://127.0.0.1:*','http://localhost:*','https://elevenlabs.io']))
+    channel = ClientChannel(service)
     def call(fn,*args):
         try:return fn(*args)
         except Problem as exc:return {'status':'ERROR','reason_code':exc.code,'lab_only':True}
@@ -92,6 +94,34 @@ def create_app(service, token):
         action = data.get('action', 'PRINT_OK')
         confirmed = bool(data.get('customer_confirmed', True))
         return JSONResponse(call(service.update, code, action, confirmed))
+
+    @server.custom_route('/api/client/register', methods=['POST'])
+    async def client_register(request):
+        try: data = await request.json()
+        except Exception: return JSONResponse({'error':'INVALID_JSON'}, status_code=400)
+        try: return JSONResponse(channel.register(data))
+        except Problem as exc: return JSONResponse({'error':exc.code}, status_code=exc.status)
+
+    @server.custom_route('/api/client/poll', methods=['POST'])
+    async def client_poll(request):
+        try: data = await request.json()
+        except Exception: return JSONResponse({'error':'INVALID_JSON'}, status_code=400)
+        try: return JSONResponse(channel.poll(data))
+        except Problem as exc: return JSONResponse({'error':exc.code}, status_code=exc.status)
+
+    @server.custom_route('/api/client/report', methods=['POST'])
+    async def client_report(request):
+        try: data = await request.json()
+        except Exception: return JSONResponse({'error':'INVALID_JSON'}, status_code=400)
+        try: return JSONResponse(channel.report(data))
+        except Problem as exc: return JSONResponse({'error':exc.code}, status_code=exc.status)
+
+    @server.custom_route('/api/client/heartbeat', methods=['POST'])
+    async def client_heartbeat(request):
+        try: data = await request.json()
+        except Exception: return JSONResponse({'error':'INVALID_JSON'}, status_code=400)
+        try: return JSONResponse(channel.heartbeat(data))
+        except Problem as exc: return JSONResponse({'error':exc.code}, status_code=exc.status)
 
     @server.custom_route('/health',methods=['GET'])
     async def health(request):

@@ -111,6 +111,11 @@ class Broker:
         CREATE TABLE IF NOT EXISTS remote_captures(
           conversation TEXT PRIMARY KEY, fingerprint TEXT NOT NULL,
           session_ref TEXT NOT NULL REFERENCES sessions(ref), created REAL NOT NULL);
+        CREATE TABLE IF NOT EXISTS client_registrations(
+          client_id TEXT PRIMARY KEY, pin_hash TEXT NOT NULL,
+          code_hash TEXT NOT NULL UNIQUE, registered REAL NOT NULL,
+          expires REAL NOT NULL, last_seen REAL NOT NULL,
+          machine TEXT, revoked INTEGER NOT NULL DEFAULT 0);
         ''')
         columns = {row[1] for row in self.db.execute("PRAGMA table_info(jobs)")}
         if "driver_install_attempted" not in columns:
@@ -454,7 +459,9 @@ class Broker:
                 raise Problem(409, "WORKER_QUARANTINED")
             if self.db.execute("SELECT id FROM jobs WHERE worker=?", (worker_id,)).fetchone():
                 return {"job": None}
-            job = self.db.execute("SELECT * FROM jobs WHERE status='QUEUED' ORDER BY created LIMIT 1").fetchone()
+            job = self.db.execute(
+                "SELECT * FROM jobs WHERE status='QUEUED' AND conversation NOT IN "
+                "(SELECT conversation FROM client_registrations) ORDER BY created LIMIT 1").fetchone()
             if not job:
                 return {"job": None}
             if job['mode'] == 'windows_remote':
