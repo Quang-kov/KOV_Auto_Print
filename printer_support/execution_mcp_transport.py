@@ -107,6 +107,34 @@ def create_app(service, token):
         try: return JSONResponse(channel.register(data))
         except Problem as exc: return JSONResponse({'error':exc.code}, status_code=exc.status)
 
+    @server.custom_route('/api/client/driver/kv804', methods=['GET'])
+    async def client_driver_download(request):
+        # Serve the packaged KV804 installer for driverless customer PCs.
+        # Auth-free like the other client routes; payload integrity is verified
+        # client-side against the packaged sha256 profile.
+        from pathlib import Path as _Path
+        exe = _Path(__file__).resolve().parents[1] / 'assets' / 'kv804-driver' / \
+            'POS Printer Driver V8.204.exe'
+        if not exe.is_file():
+            return JSONResponse({'error': 'DRIVER_PAYLOAD_MISSING'}, status_code=404)
+        body = exe.read_bytes()
+        return JSONResponse({'sha256': __import__('hashlib').sha256(body).hexdigest(),
+                             'size_bytes': len(body),
+                             'download_url': '/api/client/driver/kv804/package'})
+
+    @server.custom_route('/api/client/driver/kv804/package', methods=['GET'])
+    async def client_driver_package(request):
+        from pathlib import Path as _Path
+        from starlette.responses import Response
+        exe = _Path(__file__).resolve().parents[1] / 'assets' / 'kv804-driver' / \
+            'POS Printer Driver V8.204.exe'
+        if not exe.is_file():
+            return JSONResponse({'error': 'DRIVER_PAYLOAD_MISSING'}, status_code=404)
+        return Response(content=exe.read_bytes(), media_type='application/octet-stream',
+                        headers={'Content-Disposition':
+                                 'attachment; filename="POS Printer Driver V8.204.exe"',
+                                 'Cache-Control': 'no-store'})
+
     @server.custom_route('/api/client/poll', methods=['POST'])
     async def client_poll(request):
         try: data = await request.json()

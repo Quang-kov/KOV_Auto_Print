@@ -23,6 +23,7 @@ from printer_support.receipt_fix import (
     clear_spooler, list_windows_printers, build_test_print_payload,
     detect_usb_port_jumps, send_raw_print, get_default_printer_name,
 )
+from printer_support import client_driver_install
 
 APP_VERSION = "2.0.0"
 
@@ -307,14 +308,29 @@ class KiotVietAutoPrintApp:
     # ------------------------------------------------------------------
     # EXECUTE: checklist 5 bước trên máy khách
     # ------------------------------------------------------------------
+    def _resolve_target(self, job):
+        """Đích thiết bị: ưu tiên target gửi kèm job (commit 4de7930), fallback scan."""
+        for key in ("target_device", "target_device_id"):
+            value = job.get(key)
+            if not value:
+                continue
+            if isinstance(value, dict) and value.get("device_id"):
+                return value
+            match = next((d for d in (self.detected_devices or [])
+                          if d.get("device_id") == value), None)
+            if match:
+                return match
+        devices = self.detected_devices or []
+        thermal = [d for d in devices if d.get("category") in ("thermal_receipt", "label_barcode")]
+        return next((d for d in thermal if d.get("recommended")), thermal[0] if thermal else None)
+
     def _execute_job(self, job):
+        step3_failed = None
         try:
             self.root.after(0, lambda: self.reset_checklist(running=True))
-            # Bước 1-2: kết nối & xác nhận thiết bị
+            # Bước 1-2: kết nối & xác nhận thiết bị (đích danh máy khách đã chốt)
             self._set_step(0, SYMBOL_DONE)
-            devices = self.detected_devices or []
-            thermal = [d for d in devices if d.get("category") in ("thermal_receipt", "label_barcode")]
-            target = next((d for d in thermal if d.get("recommended")), thermal[0] if thermal else None)
+            target = self._resolve_target(job)
             if target:
                 self.root.after(0, lambda: self.lbl_step2_detail.config(
                     text=f"{CHECKLIST_STEPS[1]}: {target['display_name']}"))
@@ -322,35 +338,52 @@ class KiotVietAutoPrintApp:
             else:
                 self._set_step(1, SYMBOL_FAIL, "Không tìm thấy máy in hóa đơn/tem nào. "
                                                "Vui lòng kiểm tra nguồn máy in và cắm lại dây USB.")
-            # Bước 3: kiểm tra cổng & nhảy cổng USB
-            self._set_step(2, SYMBOL_RUN, "Đang kiểm tra cổng USB/LAN...")
-            jumps = detect_usb_port_jumps()
-            if jumps:
-                self.root.after(0, lambda: self.log_message(
-                    "Phát hiện cổng máy in thay đổi (như USB001 → USB002). Đã ghi nhận để sửa khổ giấy/kết nối."))
-            self._set_step(2, SYMBOL_DONE)
-            # Bước 4: dọn hàng đợi in
+            # Bước 3: cài driver chuẩn & kiểm tra cổng USB/LAN (THẬT)
+            self._set_step(2, SYMBOL_RUN, "Đang kiểm tra và cài driver...")
+            installed, reason, detail = client_driver_install.install_kv804_driver(
+                backend_base_url=self.backend.base,
+                printers=list_windows_printers())
+            if installed:
+                self.root.after(0, lambda d=detail: self.log_message(d))
+                jumps = detect_usb_port_jumps()
+                if jumps:
+                    self.root.after(0, lambda: self.log_message(
+                        "Phát hiện cổng máy in thay đổi (như USB001 → USB002). Đã ghi nhận để sửa khổ giấy/kết nối."))
+                self._set_step(2, SYMBOL_DONE)
+            else:
+                step3_failed = detail
+                self._set_step(2, SYMBOL_FAIL, detail)
+                self.log_message(f"Bước 3 chưa hoàn tất: {reason}")
+            # Bước 4: dọn hàng đợi in (chạy dù Bước 3 lỗi — dọn dẹp luôn có lợi)
             self._set_step(3, SYMBOL_RUN, "Đang dọn hàng đợi in...")
             cleaned = clear_spooler()
             self.root.after(0, lambda: self.log_message(f"Đã dọn {cleaned} lệnh in bị kẹt."))
-            self._set_step(3, SYMBOL_DONE)
-            # Bước 5: in thử trên máy in nhiệt (KHÔNG dùng máy in mặc định nếu là A4/virtual)
-            self._set_step(4, SYMBOL_RUN, "Đang gửi trang in thử 80mm...")
-            printed = self._print_test_to_thermal(target)
-            if printed:
-                self._set_step(4, SYMBOL_DONE)
-                self.root.after(0, lambda: messagebox.showinfo(
-                    "KiotViet Auto Print",
-                    "Kỹ thuật viên đã xử lý xong và gửi một trang in thử.\n"
-                    "Vui lòng kiểm tra giấy in rồi báo lại trên khung chat!"))
+            self._set_step(3, SYMBOL_DONE if not step3_failed else SYMBOL_FAIL)
+            # Bước 5: in thử — chỉ khi driver đã cài, KHÔNG in khi Bước 3 lỗi
+            printed = False
+            if not step3_failed:
+                self._set_step(4, SYMBOL_RUN, "Đang gửi trang in thử 80mm...")
+                printed = self._print_test_to_thermal(target)
+                if printed:
+                    self._set_step(4, SYMBOL_DONE)
+                    self.root.after(0, lambda: messagebox.showinfo(
+                        "KiotViet Auto Print",
+                        "Kỹ thuật viên đã xử lý xong và gửi một trang in thử.\n"
+                        "Vui lòng kiểm tra giấy in rồi báo lại trên khung chat!"))
+                else:
+                    self._set_step(4, SYMBOL_FAIL,
+                                   "Không in được trang thử. Vui lòng kiểm tra nguồn máy in, nắp máy, "
+                                   "giấy in và dây kết nối rồi thử lại.")
             else:
                 self._set_step(4, SYMBOL_FAIL,
-                               "Không in được trang thử. Vui lòng kiểm tra nguồn máy in, nắp máy, "
-                               "giấy in và dây kết nối rồi thử lại.")
-            self.backend.report(job["job_id"], job["lease_token"],
-                                "WAITING_PRINT_CONFIRMATION" if printed else "NEED_HUMAN",
-                                None if printed else "WORKER_ERROR")
-        except Exception as exc:
+                               "Bỏ qua in thử vì Bước 3 chưa hoàn tất (driver chưa sẵn sàng).")
+            if step3_failed:
+                self.backend.report(job["job_id"], job["lease_token"], "NEED_HUMAN", "WORKER_ERROR")
+            else:
+                self.backend.report(job["job_id"], job["lease_token"],
+                                    "WAITING_PRINT_CONFIRMATION" if printed else "NEED_HUMAN",
+                                    None if printed else "WORKER_ERROR")
+        except Exception:
             self._set_step(4, SYMBOL_FAIL,
                            "Xảy ra lỗi không xác định khi xử lý. Đã báo kỹ thuật viên hỗ trợ thêm.")
             try:
