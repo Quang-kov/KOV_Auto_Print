@@ -40,6 +40,7 @@ REASONS = {
     "WORKER_LEASE_EXPIRED": "Bộ thực thi mất liên lạc. Cần kiểm tra máy thực thi trước khi chạy tiếp.",
     "SESSION_EXPIRED": "Phiên kết nối đã hết hạn. Cần tiếp nhận lại phiên hỗ trợ.",
     "PRINT_NOT_CORRECT": "Khách xác nhận bản in chưa đúng. Cần chuyên viên tiếp tục kiểm tra.",
+    "DRAWER_NOT_CONFIRMED": "Khách xác nhận két thu ngân không mở được. Cần chuyên viên kiểm tra.",
     "WORKER_ERROR": "Bộ thực thi gặp lỗi. Đã dừng tác vụ.",
     "NO_PROGRESS": "Đã vượt số lần chờ thao tác cho phép. Cần chuyên viên tiếp tục hỗ trợ.",
     "CANCELLED": "Tác vụ đã dừng tại ranh giới an toàn.",
@@ -99,6 +100,7 @@ class Broker:
           printer_bound INTEGER NOT NULL DEFAULT 0, print_attempted INTEGER NOT NULL DEFAULT 0,
           install_attempted INTEGER NOT NULL DEFAULT 0,
           resolution TEXT, created REAL NOT NULL, updated REAL NOT NULL,
+          drawer_status TEXT, drawer_kick_at REAL,
           UNIQUE(conversation, idem));
         CREATE TABLE IF NOT EXISTS workers(id TEXT PRIMARY KEY, blocked INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS events(
@@ -122,6 +124,9 @@ class Broker:
             self.db.execute("ALTER TABLE jobs ADD COLUMN driver_install_attempted INTEGER NOT NULL DEFAULT 0")
         if 'expected_profile_sha256' not in columns:
             self.db.execute('ALTER TABLE jobs ADD COLUMN expected_profile_sha256 TEXT')
+        for column, kind in [('drawer_status', 'TEXT'), ('drawer_kick_at', 'REAL')]:
+            if column not in columns:
+                self.db.execute(f'ALTER TABLE jobs ADD COLUMN {column} {kind}')
         worker_columns = {row[1] for row in self.db.execute('PRAGMA table_info(workers)')}
         for name, kind in [('last_seen', 'REAL'), ('profile_sha256', 'TEXT'),
                            ('remote_runtime_ready', 'INTEGER NOT NULL DEFAULT 0')]:
@@ -192,6 +197,7 @@ class Broker:
                 "customer_confirmed": job["resolution"] in {"CUSTOMER_CONFIRMED", "SIMULATED_SUCCESS"},
                 "physical_print_verified": job["mode"] in {"windows_remote", "windows_local"} and job["resolution"] == "CUSTOMER_CONFIRMED",
                 "resolution": job["resolution"],
+                "drawer_status": job["drawer_status"],
                 "simulation_warning": "Mô phỏng: không kết nối hay in thật." if job["mode"] == "simulation" else None}
 
     def _parse_remote_session(self, body):
@@ -423,6 +429,12 @@ class Broker:
         with self.tx():
             job = self._job(job_id, text_value(body["conversation_id"]))
             if job["status"] == "COMPLETED" and printed:
+                # Replay is safe only for a case actually closed by print
+                # confirmation; a drawer-closed case must never gain print
+                # evidence retroactively.
+                if job["resolution"] in {"DRAWER_CONFIRMED", "SIMULATED_SUCCESS"} and \
+                        job["drawer_kick_at"] is not None and not job["print_attempted"]:
+                    raise Problem(409, "PRINT_CONFIRMATION_NOT_READY")
                 return self._public(job)
             if job["status"] != "WAITING_PRINT_CONFIRMATION":
                 raise Problem(409, "PRINT_CONFIRMATION_NOT_READY")
@@ -432,6 +444,34 @@ class Broker:
                 self._finish(job, "COMPLETED", None)
             else:
                 self._finish(job, "NEED_HUMAN", "PRINT_NOT_CORRECT")
+            return self._public(self._job(job_id))
+
+    def confirm_drawer(self, job_id, body):
+        """Terminal confirmation for a drawer-only support case.
+
+        Drawer confirmation is recorded durably and closes the job; it is never
+        treated as physical print evidence, and the customer-side confirmation
+        must arrive on a fresh turn (customer_confirmed=True). Closing requires
+        the job to be waiting on the customer (WAITING_PRINT_CONFIRMATION) or a
+        kick pulse already sent for this job (drawer-only case before a print).
+        """
+        body_fields(body, ("conversation_id", "confirmed_working"))
+        confirmed = bool_value(body["confirmed_working"])
+        with self.tx():
+            job = self._job(job_id, text_value(body["conversation_id"]))
+            if job["status"] == "COMPLETED" and confirmed:
+                return self._public(job)
+            closable = job["status"] == "WAITING_PRINT_CONFIRMATION" or \
+                job["drawer_kick_at"] is not None
+            if not closable:
+                raise Problem(409, "DRAWER_CONFIRMATION_NOT_READY")
+            if confirmed:
+                # Drawer verdict stays distinct from print-success resolutions in
+                # every mode; simulation is already flagged by execution_mode.
+                self.db.execute("UPDATE jobs SET resolution='DRAWER_CONFIRMED' WHERE id=?", (job_id,))
+                self._finish(job, "COMPLETED", None)
+            else:
+                self._finish(job, "NEED_HUMAN", "DRAWER_NOT_CONFIRMED")
             return self._public(self._job(job_id))
 
     def _owned(self, job_id, body):

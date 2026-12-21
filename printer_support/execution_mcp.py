@@ -119,7 +119,7 @@ class ExecutionService:
         # Never emit credentials, backend session refs, raw evidence or executable paths.
         fields={'job_id','status','reason_code','customer_action','execution_scope',
             'cancel_requested','print_attempted','driver_install_attempted','customer_confirmed',
-            'physical_print_verified','resolution','simulation_warning','execution_mode'}
+            'physical_print_verified','resolution','simulation_warning','execution_mode','drawer_status'}
         return {**common,**{k:v for k,v in job.items() if k in fields}}
 
     def start(self, support_session_code, customer_consent):
@@ -158,6 +158,8 @@ class ExecutionService:
         else:
             return {'status': 'KICK_PULSE_SENT_SIMULATED', 'pin': 2, 'esc_pos': '\\x1b\\x70\\x00\\x19\\xfa'}
 
+    DRAWER_STATUS = {'DRAWER_OK': 'DRAWER_CONFIRMED_WORKING', 'DRAWER_FAILED': 'DRAWER_NEEDS_INSPECTION'}
+
     def update(self, support_session_code, action, customer_confirmed):
         bool_value(customer_confirmed)
         if action not in {'PRINT_OK','PRINT_FAILED','USB_RECONNECTED','ADMIN_APPROVED','CANCEL','DRAWER_KICK','DRAWER_OK','DRAWER_FAILED'}:
@@ -180,17 +182,33 @@ class ExecutionService:
                 job=self.broker.confirm(job['job_id'],{'conversation_id':row['conversation'],
                     'printed_correctly':action=='PRINT_OK'})
             elif action == 'DRAWER_KICK':
-                kick_res = self._kick_drawer(row, job)
-                pub = self._public(row, job)
-                pub['drawer_kick_result'] = kick_res
+                with self.broker.lock:
+                    persisted=self.broker.db.execute('SELECT drawer_status,drawer_kick_at FROM jobs WHERE id=?',
+                        (job['job_id'],)).fetchone()
+                    if persisted['drawer_kick_at'] is not None:
+                        # Replay: never fire the solenoid a second time.
+                        kick_res={'status':persisted['drawer_status'] or 'KICK_PULSE_SENT','replayed':True}
+                    else:
+                        kick_res=self._kick_drawer(row, job)
+                        self.broker.db.execute(
+                            'UPDATE jobs SET drawer_status=?,drawer_kick_at=?,updated=? WHERE id=?',
+                            (kick_res.get('status'),self.broker.clock(),self.broker.clock(),job['job_id']))
+                        self.broker._event(job['job_id'],'DRAWER_KICK',kick_res.get('status'))
+                pub=self._public(row,job)
+                pub['drawer_kick_result']=kick_res
                 return pub
-            elif action in {'DRAWER_OK', 'DRAWER_FAILED'}:
-                pub = self._public(row, job)
-                pub['drawer_status'] = 'DRAWER_CONFIRMED_WORKING' if action == 'DRAWER_OK' else 'DRAWER_NEEDS_INSPECTION'
-                return pub
+            elif action in self.DRAWER_STATUS:
+                # Fresh customer confirmation closes the drawer case at a real
+                # terminal state; the drawer verdict is stored durably and later
+                # status reads keep showing it. A drawer confirmation is never
+                # print evidence: physical_print_verified stays untouched.
+                with self.broker.lock:
+                    self.broker.db.execute('UPDATE jobs SET drawer_status=? WHERE id=?',
+                        (self.DRAWER_STATUS[action],job['job_id']))
+                job=self.broker.confirm_drawer(job['job_id'],{'conversation_id':row['conversation'],
+                    'confirmed_working':action=='DRAWER_OK'})
             else:
                 expected='RECONNECT_USB' if action=='USB_RECONNECTED' else 'ADMIN_APPROVAL'
                 job=self.broker.resume(job['job_id'],{'conversation_id':row['conversation'],
                     'action_code':expected,'customer_done':True})
-            return self._public(row,job)
             return self._public(row,job)
