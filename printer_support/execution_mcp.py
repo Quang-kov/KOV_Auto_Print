@@ -28,6 +28,9 @@ class ExecutionService:
             broker.db.execute('''CREATE TABLE IF NOT EXISTS mcp_pin_aliases(
               pin_hash TEXT PRIMARY KEY, code_hash TEXT NOT NULL,
               created REAL NOT NULL, expires REAL NOT NULL)''')
+            broker.db.execute('''CREATE TABLE IF NOT EXISTS job_targets(
+              job_id TEXT PRIMARY KEY, device_id TEXT NOT NULL,
+              display_name TEXT, category TEXT, connection TEXT, port TEXT)''')
 
     def _resolve_code_hash(self, code):
         if not isinstance(code,str):raise Problem(404,'SUPPORT_SESSION_NOT_FOUND')
@@ -115,14 +118,92 @@ class ExecutionService:
             'permission_expired':row['expires'] < self.broker.clock(),
             'physical_print_verified':False,'worker_alive':self.worker_alive,
             'reason_code':'WORKER_UNAVAILABLE' if not self.worker_alive or self.runtime_error else None}
-        if not job:return {**common,'status':'AUTHORIZED_NOT_STARTED','job_id':None}
+        # SCAN view: always present so the agent can read devices before START.
+        scan=self._scan_view(row)
+        common['scan']=scan
+        # Spec shape: also expose top-level for the webhook contract.
+        common['detected_devices']=scan['detected_devices']
+        common['recommended_device_id']=scan['recommended_device_id']
+        common['recommended_plan']=scan['recommended_plan']
+        if not job:
+            result={**common,'status':'AUTHORIZED_NOT_STARTED','job_id':None}
+            if scan.get('recommended_device_id') is not None:
+                result['status']='READY_TO_START'
+            return result
         # Never emit credentials, backend session refs, raw evidence or executable paths.
         fields={'job_id','status','reason_code','customer_action','execution_scope',
             'cancel_requested','print_attempted','driver_install_attempted','customer_confirmed',
             'physical_print_verified','resolution','simulation_warning','execution_mode','drawer_status'}
         return {**common,**{k:v for k,v in job.items() if k in fields}}
 
-    def start(self, support_session_code, customer_consent):
+    def _scan_view(self, row):
+        """detected_devices + recommendation for this session (empty-safe)."""
+        devices=self._registered_devices(row)
+        thermal=[d for d in devices if d.get('category') in {'thermal_receipt','label_barcode'}]
+        recommended=next((d['device_id'] for d in devices if d.get('recommended')),None)
+        if recommended is None and thermal:
+            recommended=thermal[0]['device_id']
+        if recommended is not None:
+            device=next((d for d in devices if d['device_id']==recommended),thermal[0])
+            plan=self._plan_text(device)
+        else:
+            plan=('Không tìm thấy máy in hóa đơn/tem nào. Vui lòng kiểm tra nguồn máy in, '
+                  'cắm lại dây USB hoặc dây mạng, sau đó mở lại app.')
+        return {'detected_devices':devices,'recommended_device_id':recommended,
+                'recommended_plan':plan}
+
+    @staticmethod
+    def _plan_text(device):
+        from .hardware_scanner import build_plan
+        return build_plan(device)
+
+    def _resolved_target_device(self, row, target_device_id):
+        """SCAN→CONFIRM→EXECUTE target resolution with the A4/virtual lock.
+
+        Returns (device, error_reason). Never recommends or accepts
+        office_a4/virtual queues as a receipt-printing target. The lock only
+        applies when the client app delivered a scan: a session with no scan
+        at all keeps the legacy lab-worker path.
+        """
+        devices = self._registered_devices(row)
+        scanned = bool(devices)
+        thermal = [d for d in devices
+                   if d.get('category') in {'thermal_receipt', 'label_barcode'}]
+        if target_device_id:
+            if not isinstance(target_device_id, str) or len(target_device_id) > 80:
+                return None, 'INVALID_TARGET_DEVICE'
+            device = next((d for d in devices if d.get('device_id') == target_device_id), None)
+            if device is None:
+                return None, 'TARGET_DEVICE_NOT_FOUND'
+            if device.get('category') in {'office_a4', 'virtual'}:
+                # Hard lock: an office/virtual printer can never be a bill target.
+                return None, 'OFFICE_PRINTER_NOT_SUPPORTED'
+            return device, None
+        if scanned and not thermal:
+            return None, 'NO_THERMAL_PRINTER_FOUND'
+        if not thermal:
+            return None, None
+        recommended = next((d for d in thermal if d.get('recommended')), None)
+        return (recommended or thermal[0]), None
+
+    def _registered_devices(self, row):
+        with self.broker.lock:
+            reg = self.broker.db.execute(
+                'SELECT * FROM client_registrations WHERE code_hash=?',
+                (row['code_hash'],)).fetchone()
+        if reg is None:
+            return []
+        import json as _json
+        raw = reg['detected_devices'] if 'detected_devices' in reg.keys() else None
+        if not raw:
+            return []
+        try:
+            devices = _json.loads(raw)
+            return devices if isinstance(devices, list) else []
+        except (ValueError, TypeError):
+            return []
+
+    def start(self, support_session_code, customer_consent, target_device_id=None):
         if not bool_value(customer_consent):raise Problem(409,'CUSTOMER_CONSENT_REQUIRED')
         with self.lock:
             row=self._grant(support_session_code,active=True)
@@ -131,9 +212,19 @@ class ExecutionService:
             if not self.worker_alive or self.runtime_error:raise Problem(409,'WORKER_UNAVAILABLE')
             ready=self.readiness()
             if ready.get('ready') is not True:raise Problem(409,ready.get('reason_code') or 'EXECUTOR_NOT_READY')
+            device, error = self._resolved_target_device(row, target_device_id)
+            if error:
+                raise Problem(409, error)
             ref_key='local_session_ref' if self.broker.settings.mode=='windows_local' else 'remote_session_ref'
             job=self.broker.start({'conversation_id':row['conversation'],ref_key:row['session_ref'],
                 'idempotency_key':row['idem'],'printer_type':'RECEIPT','app_installed_hint':'UNKNOWN'})
+            if device:
+                with self.broker.lock:
+                    self.broker.db.execute(
+                        'INSERT OR REPLACE INTO job_targets(job_id,device_id,display_name,category,connection,port) '
+                        'VALUES (?,?,?,?,?,?)',
+                        (job['job_id'], device.get('device_id'), device.get('display_name'),
+                         device.get('category'), device.get('connection'), device.get('port')))
             with self.broker.lock:self.broker.db.execute('UPDATE mcp_execution_grants SET job_id=? WHERE code_hash=?',
                 (job['job_id'],row['code_hash']))
             return self._public(row,job)

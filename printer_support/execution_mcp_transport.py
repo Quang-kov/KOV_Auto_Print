@@ -55,9 +55,11 @@ def create_app(service, token):
         try:return fn(*args)
         except Problem as exc:return {'status':'ERROR','reason_code':exc.code,'lab_only':True}
         except Exception:return {'status':'ERROR','reason_code':'EXECUTOR_INTERNAL_ERROR','lab_only':True}
-    @server.tool(name='start_printer_installation',description='Start the one approved KV804 USB001 install/check and single test page on the lab worker PC. Requires existing local approval AND explicit customer consent. Idempotent for the same session code; replay reads the existing job.',structured_output=True)
-    def start_printer_installation(support_session_code:CODE,customer_consent:StrictBool)->dict[str,Any]:
-        return call(service.start,support_session_code,customer_consent)
+    @server.tool(name='start_printer_installation',description='Start the one approved KV804 USB001 install/check and single test page on the lab worker PC. Requires existing local approval AND explicit customer consent. Idempotent for the same session code; replay reads the existing job. Optional target_device_id: the confirmed device_id from get_printer_installation_status; when omitted the recommended thermal/label device is used (office_a4/virtual queues are never selected).',structured_output=True)
+    def start_printer_installation(support_session_code:CODE,customer_consent:StrictBool,
+        target_device_id:Annotated[StrictStr,Field(default=None,max_length=80,
+            description='Optional confirmed device_id from the device scan, e.g. usb_vid1fc9_pid2016.')]=None)->dict[str,Any]:
+        return call(service.start,support_session_code,customer_consent,target_device_id)
     @server.tool(name='get_printer_installation_status',description='Read the existing task for this approved support session. Does not start/install/print. Read at most once per fresh user turn. WAITING_PRINT_CONFIRMATION is not completion.',structured_output=True)
     def get_printer_installation_status(support_session_code:CODE)->dict[str,Any]:
         return call(service.status,support_session_code)
@@ -72,7 +74,10 @@ def create_app(service, token):
         except Exception: return JSONResponse({'error':'INVALID_JSON'}, status_code=400)
         code = data.get('support_session_code') or data.get('pin') or data.get('session_code')
         consent = bool(data.get('customer_consent', True))
-        return JSONResponse(call(service.start, code, consent))
+        target = data.get('target_device_id')
+        if target is not None and (not isinstance(target, str) or len(target) > 80):
+            return JSONResponse({'error': 'INVALID_TARGET_DEVICE'}, status_code=400)
+        return JSONResponse(call(service.start, code, consent, target))
 
     @server.custom_route('/api/tools/get_printer_installation_status', methods=['POST', 'GET'])
     async def rest_status(request):

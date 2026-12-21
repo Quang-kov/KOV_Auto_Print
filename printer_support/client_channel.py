@@ -6,6 +6,7 @@ Grants reuse the existing mcp_execution_grants/mcp_pin_aliases tables so the
 keeping the three /api/tools/* webhook routes unchanged.
 """
 import hashlib
+import json
 import secrets
 
 from .service import Problem, body_fields, text_value, bool_value
@@ -31,6 +32,12 @@ class ClientChannel:
               code_hash TEXT NOT NULL UNIQUE, registered REAL NOT NULL,
               expires REAL NOT NULL, last_seen REAL NOT NULL,
               machine TEXT, revoked INTEGER NOT NULL DEFAULT 0)''')
+        # detected_devices JSON column (migration safe for pre-v2 databases).
+        columns = {row[1] for row in self.broker.db.execute(
+            'PRAGMA table_info(client_registrations)')}
+        if 'detected_devices' not in columns:
+            self.broker.db.execute(
+                'ALTER TABLE client_registrations ADD COLUMN detected_devices TEXT')
 
     @staticmethod
     def pin_hash(pin):
@@ -43,13 +50,69 @@ class ClientChannel:
             raise Problem(409, 'CLIENT_REGISTRATION_INVALID')
         return row
 
+    def _devices_of(self, reg):
+        raw = reg['detected_devices'] if 'detected_devices' in reg.keys() else None
+        if not raw:
+            return []
+        try:
+            devices = json.loads(raw)
+            return devices if isinstance(devices, list) else []
+        except (ValueError, TypeError):
+            return []
+
+    def _session_snapshot(self, reg):
+        """SCAN view the agent reads before starting anything."""
+        devices = self._devices_of(reg)
+        thermal = [d for d in devices
+                   if d.get('category') in {'thermal_receipt', 'label_barcode'}]
+        recommended = next(
+            (d['device_id'] for d in devices if d.get('recommended')), None)
+        if recommended is None and thermal:
+            recommended = thermal[0]['device_id']
+        if thermal:
+            device = next((d for d in devices if d['device_id'] == recommended), thermal[0])
+            plan = self._plan_for(device)
+        else:
+            plan = ('Không tìm thấy máy in hóa đơn/tem nào. Vui lòng kiểm tra nguồn máy in, '
+                    'cắm lại dây USB hoặc dây mạng, sau đó mở lại app.')
+        return {'status': 'READY_TO_START', 'detected_devices': devices,
+                'recommended_device_id': recommended, 'recommended_plan': plan}
+
+    @staticmethod
+    def _plan_for(device):
+        from .hardware_scanner import build_plan
+        return build_plan(device)
+
     def register(self, body):
-        body_fields(body, ('customer_consent',), ('machine',))
+        body_fields(body, ('customer_consent',), ('machine', 'detected_devices'))
         if not bool_value(body['customer_consent']):
             raise Problem(409, 'CUSTOMER_CONSENT_REQUIRED')
         machine = body.get('machine')
         if machine is not None:
             machine = text_value(str(machine), 80)
+        devices = body.get('detected_devices')
+        if devices is not None:
+            if not isinstance(devices, list) or len(devices) > 40:
+                raise Problem(400, 'INVALID_FIELDS')
+            sanitized = []
+            for item in devices:
+                if not isinstance(item, dict):
+                    raise Problem(400, 'INVALID_FIELDS')
+                sanitized.append({
+                    'device_id': text_value(str(item.get('device_id', '')), 80),
+                    'display_name': text_value(str(item.get('display_name', '')), 120),
+                    'category': item.get('category') if item.get('category') in {
+                        'thermal_receipt', 'label_barcode', 'office_a4', 'virtual',
+                        'unknown'} else 'unknown',
+                    'connection': item.get('connection') if item.get('connection') in {
+                        'USB', 'LAN', 'COM', 'WSD', 'OTHER'} else 'OTHER',
+                    'port': text_value(str(item.get('port', '')), 40) if item.get('port') else None,
+                    'driver_installed': bool(item.get('driver_installed')),
+                    'recommended': bool(item.get('recommended')),
+                    'status_text': text_value(str(item.get('status_text', '')), 160)
+                        if item.get('status_text') else None,
+                })
+            devices = sanitized
         service = self.service
         if service.runtime_error or not service.worker_alive:
             raise Problem(409, 'WORKER_UNAVAILABLE')
@@ -62,13 +125,18 @@ class ClientChannel:
         client_id = 'cli_' + secrets.token_urlsafe(24)
         with self.broker.lock:
             self.broker.db.execute(
-                'INSERT INTO client_registrations VALUES (?,?,?,?,?,?,?,0)',
+                'INSERT INTO client_registrations VALUES (?,?,?,?,?,?,?,?,?)',
                 (client_id, self.pin_hash(pin), service._digest(code),
-                 now, grant['expires_at'], now, machine))
-        return {'client_id': client_id, 'pin': pin, 'support_session_code': code,
-                'expires_at': grant['expires_at'], 'poll_interval_seconds': 3,
-                'execution_mode': self.broker.settings.mode,
-                'message': 'Đã đăng ký phiên hỗ trợ. Gửi mã PIN này cho kỹ thuật viên qua Livechat.'}
+                 now, grant['expires_at'], now, machine, 0,
+                 json.dumps(devices, ensure_ascii=False) if devices is not None else None))
+        reply = {'client_id': client_id, 'pin': pin, 'support_session_code': code,
+                 'expires_at': grant['expires_at'], 'poll_interval_seconds': 3,
+                 'execution_mode': self.broker.settings.mode,
+                 'message': 'Đã đăng ký phiên hỗ trợ. Gửi mã PIN này cho kỹ thuật viên qua Livechat.'}
+        if devices is not None:
+            reply['scan'] = self._session_snapshot(
+                self._registration_by_id(client_id))
+        return reply
 
     def _authenticate(self, body):
         # Callers validate their own superset of fields first.
@@ -110,6 +178,7 @@ class ClientChannel:
             if job is not None:
                 view.update({'status': job['status'], 'job_id': job['id'], 'reason_code': job['reason'],
                              'customer_action': job['action_code']})
+        view['scan'] = self._session_snapshot(reg)
         return view
 
     def report(self, body):

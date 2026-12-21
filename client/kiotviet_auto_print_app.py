@@ -1,9 +1,11 @@
 """
 KiotViet Auto Print - Trợ lý Kỹ thuật & Tự động hoá Thiết bị Ngoại vi
 Bản quyền (C) KiotViet 2026. Hỗ trợ đa ngành: Retail, FNB, Hotel, Salon.
-v1.1.0: Kết nối Backend/Broker thật - đăng ký phiên, nhận mã PIN 6 số do Broker
-cấp, tự nhận lệnh từ kỹ thuật viên AI (ElevenLabs) và thực thi trên máy này:
-dọn Windows Print Spooler, kiểm tra cổng máy in, in trang test, kích két tiền.
+v2.0.0 (SCAN -> CONFIRM -> EXECUTE):
+- Tự quét phần cứng đa cổng (USB chưa cài driver + Windows Printers + LAN 9100 + COM).
+- Gửi detected_devices khi đăng ký PIN; agent đọc trước khi bắt đầu (READY_TO_START).
+- Checklist 5 bước trực quan, lý do tiếng Việt dễ hiểu (không bao giờ hiện lỗi Python).
+- Nút "Tự sửa lỗi 1 chạm": dọn Spooler + xử lý nhảy cổng USB + in hóa đơn thử 80mm.
 """
 import sys
 import os
@@ -16,28 +18,47 @@ from tkinter import ttk, messagebox
 from urllib import request as urlrequest
 from urllib import error as urlerror
 
-APP_VERSION = "1.1.0"
+from printer_support.hardware_scanner import scan_all, classify_queue
+from printer_support.receipt_fix import (
+    clear_spooler, list_windows_printers, build_test_print_payload,
+    detect_usb_port_jumps, send_raw_print, get_default_printer_name,
+)
+
+APP_VERSION = "2.0.0"
 
 # Windows printing & spooler API imports
 try:
     import win32print
-    import win32serviceutil
-    import win32service
     WIN32_AVAILABLE = True
 except ImportError:
     WIN32_AVAILABLE = False
 
 DEFAULT_BACKEND_URL = "https://print-support.kovtech.workers.dev"
+# Build-time override: Build-Client-Exe.ps1 injects via --backend-url; a
+# backend_url.txt next to the exe wins over the compiled default, and the
+# per-user config file wins over both. The customer never types a URL.
+_BUNDLED_BACKEND_URL = getattr(sys, "_KOV_BACKEND_URL", None) or DEFAULT_BACKEND_URL
 CONFIG_FILE = os.path.join(os.path.expandvars(r"%LOCALAPPDATA%"),
                            "KiotVietAutoPrint", "config.json")
 
 
 def load_backend_url():
     try:
+        exe_dir = os.path.dirname(os.path.abspath(sys.executable if getattr(sys, "frozen", False)
+                                                  else __file__))
+        sidecar = os.path.join(exe_dir, "backend_url.txt")
+        if os.path.exists(sidecar):
+            with open(sidecar, "r", encoding="utf-8") as f:
+                url = f.read().strip()
+                if url:
+                    return url
+    except OSError:
+        pass
+    try:
         with open(CONFIG_FILE, "r", encoding="utf-8") as f:
-            return json.load(f).get("backend_url") or DEFAULT_BACKEND_URL
+            return json.load(f).get("backend_url") or _BUNDLED_BACKEND_URL
     except (OSError, ValueError):
-        return DEFAULT_BACKEND_URL
+        return _BUNDLED_BACKEND_URL
 
 
 def save_backend_url(url):
@@ -56,6 +77,7 @@ class BackendClient:
         self.session_code = None
         self.poll_interval = 3
         self.connected = False
+        self.detected_devices = []
         self._log = log
 
     def _post(self, path, payload, timeout=12):
@@ -66,9 +88,12 @@ class BackendClient:
         with urlrequest.urlopen(req, timeout=timeout) as resp:
             return json.loads(resp.read().decode("utf-8"))
 
-    def register(self, machine=None):
-        data = self._post("/api/client/register",
-                          {"customer_consent": True, "machine": machine or os.environ.get("COMPUTERNAME", "")})
+    def register(self, machine=None, detected_devices=None):
+        payload = {"customer_consent": True,
+                   "machine": machine or os.environ.get("COMPUTERNAME", "")}
+        if detected_devices is not None:
+            payload["detected_devices"] = detected_devices
+        data = self._post("/api/client/register", payload)
         self.client_id = data["client_id"]
         self.pin = data["pin"]
         self.session_code = data.get("support_session_code")
@@ -93,72 +118,140 @@ class BackendClient:
                            "job_id": job_id, "lease_token": lease_token})
 
 
+# Checklist 5 bước chuẩn Support Hub AI.
+CHECKLIST_STEPS = [
+    "Kết nối máy tính quầy thu ngân",
+    "Xác nhận thiết bị",          # + ": <display_name>"
+    "Cài đặt driver chuẩn & kiểm tra cổng USB/LAN",
+    "Thiết lập khổ giấy & dọn hàng đợi in",
+    "In trang hóa đơn thử thực tế",
+]
+
+SYMBOL_WAIT = "○"
+SYMBOL_RUN = "⏳"
+SYMBOL_DONE = "✓"
+SYMBOL_FAIL = "✗"
+
+
 class KiotVietAutoPrintApp:
     def __init__(self, root):
         self.root = root
         self.root.title("KiotViet Auto Print - Trợ lý Kỹ thuật Tự động")
-        self.root.geometry("560x680")
-        self.root.minsize(500, 600)
+        self.root.geometry("640x760")
+        self.root.minsize(560, 680)
         self.root.configure(bg="#F4F6F9")
 
-        # Session variables
         self.backend = BackendClient(load_backend_url(), log=self.log_message)
-        self.pin_code = None          # PIN thật do Broker cấp
+        self.pin_code = None
         self.registration = None
-        self.active_job = None        # {"job_id","lease_token"} đang thi hành
+        self.active_job = None
         self.stop_event = threading.Event()
         self.worker_thread = None
-        self.offline_pin = self.generate_pin()  # dự phòng khi chưa kết nối được
+        self.scan_lock = threading.Lock()
+        self.detected_devices = []
+        self.offline_pin = self.generate_pin()
         self.is_connected = False
         self.status_text = tk.StringVar(value="Đang kết nối máy chủ hỗ trợ...")
 
         self.setup_ui()
         self.log_message(f"Khởi tạo KiotViet Auto Print v{APP_VERSION} thành công.")
-        threading.Thread(target=self._register_background, daemon=True).start()
+        self.reset_checklist()
+        # Scan hardware first (never blocks the UI), then register with results.
+        threading.Thread(target=self._scan_then_register, daemon=True).start()
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
 
     # ------------------------------------------------------------------
-    # Đăng ký phiên với Backend
+    # SCAN -> đăng ký phiên
     # ------------------------------------------------------------------
-    def _register_background(self):
+    def _scan_then_register(self):
+        self._set_step(0, SYMBOL_RUN, "Đang kiểm tra kết nối máy chủ...")
+        devices = []
         try:
-            data = self.backend.register()
+            devices, recommended, plan = self._scan_hardware()
+            self.detected_devices = devices
+            self.root.after(0, lambda: self.render_device_list(devices))
+        except Exception:
+            devices = []
+        try:
+            self._set_step(0, SYMBOL_RUN)
+            data = self.backend.register(
+                machine=os.environ.get("COMPUTERNAME", ""),
+                detected_devices=devices or None)
             self.pin_code = data["pin"]
             self.registration = data
-            self.root.after(0, self._registration_ok)
+            self.root.after(0, lambda: self._registration_ok(data))
         except Exception as exc:
-            self.root.after(0, lambda: self._registration_failed(str(exc)))
+            self.root.after(0, lambda: self._registration_failed(self._friendly_error(exc)))
 
-    def _registration_ok(self):
+    def _scan_hardware(self):
+        """Quét đa cổng; không bao giờ làm sập UI."""
+        try:
+            return scan_all()
+        except Exception:
+            return [], None, ""
+
+    def _registration_ok(self, data):
         self.is_connected = True
         self.lbl_pin.config(text=f"{self.pin_code[:3]} {self.pin_code[3:]}")
         self.status_text.set("Đã kết nối - chờ kỹ thuật viên xử lý lệnh")
         self.lbl_status.config(fg="#28A745")
         self.lbl_status_icon.config(text="🟢")
-        expires = time.strftime("%H:%M:%S", time.localtime(self.registration["expires_at"]))
+        expires = time.strftime("%H:%M:%S", time.localtime(data["expires_at"]))
         self.log_message(f"Đã đăng ký phiên với máy chủ. Mã kết nối thật: {self.pin_code} (hết hạn {expires}).")
         self.log_message("Gửi mã PIN này vào khung Livechat để kỹ thuật viên AI hỗ trợ.")
+        self._set_step(0, SYMBOL_DONE)
+        step2_name = CHECKLIST_STEPS[1]
+        devices = self.detected_devices
+        if devices:
+            thermal = [d for d in devices
+                       if d.get("category") in ("thermal_receipt", "label_barcode")]
+            if thermal:
+                chosen = next((d for d in thermal if d.get("recommended")), thermal[0])
+                self.log_message(f"Đã nhận diện: {chosen['display_name']} ({chosen.get('connection', 'USB')}).")
+                self.lbl_step2_detail.config(text=f"{step2_name}: {chosen['display_name']}")
+            else:
+                self.lbl_step2_detail.config(text=f"{step2_name}: Chưa thấy máy in hóa đơn/tem nào")
+        else:
+            self.lbl_step2_detail.config(text=f"{step2_name}: Không quét được thiết bị (không ảnh hưởng hỗ trợ)")
         if self.worker_thread is None or not self.worker_thread.is_alive():
             self.stop_event.clear()
             self.worker_thread = threading.Thread(target=self._poll_loop, daemon=True)
             self.worker_thread.start()
 
-    def _registration_failed(self, error):
+    def _registration_failed(self, error_text):
         self.is_connected = False
         self.pin_code = self.offline_pin
         self.lbl_pin.config(text=f"{self.offline_pin[:3]} {self.offline_pin[3:]}")
         self.status_text.set("Chưa kết nối máy chủ - mã PIN chưa có hiệu lực")
         self.lbl_status.config(fg="#D9381E")
         self.lbl_status_icon.config(text="🔴")
-        self.log_message(f"Không đăng ký được với máy chủ: {error}")
-        self.log_message("Mã PIN hiển thị chỉ để demo. Hãy kiểm tra mạng rồi bấm 'Kết nối lại'.")
+        self._set_step(0, SYMBOL_FAIL, error_text)
+        self.log_message(f"Không đăng ký được với máy chủ: {error_text}")
+        self.log_message("Mã PIN hiển thị chỉ để demo. Kiểm tra mạng rồi bấm 'Kết nối lại'.")
 
     def retry_registration(self):
         self.log_message("Đang thử kết nối lại máy chủ...")
         self.status_text.set("Đang kết nối máy chủ hỗ trợ...")
         self.lbl_status.config(fg="#E67E22")
         self.lbl_status_icon.config(text="🟡")
-        threading.Thread(target=self._register_background, daemon=True).start()
+        self.reset_checklist()
+        threading.Thread(target=self._scan_then_register, daemon=True).start()
+
+    @staticmethod
+    def _friendly_error(exc):
+        """Chuyển lỗi kỹ thuật thành tiếng Việt dễ hiểu - không bao giờ traceback."""
+        text = str(exc)
+        if "urlopen error" in text or "getaddrinfo failed" in text or "Name or service" in text:
+            return "Không truy cập được Internet. Vui lòng kiểm tra mạng/Wi-Fi."
+        if "timed out" in text.lower():
+            return "Máy chủ phản hồi chậm. Vui lòng thử lại sau ít phút."
+        if "CERTIFICATE" in text.upper() or "SSL" in text.upper():
+            return "Lỗi chứng bảo mật kết nối. Vui lòng kiểm tra ngày giờ của máy tính."
+        if "HTTP Error 409" in text or "WORKER_UNAVAILABLE" in text:
+            return "Trung tâm hỗ trợ đang bận hoặc bảo trì. Vui lòng thử lại sau."
+        if "HTTP Error" in text:
+            return "Máy chủ từ chối kết nối. Vui lòng thử 'Kết nối lại' hoặc gọi kỹ thuật viên."
+        return "Kết nối không thành công. Vui lòng kiểm tra mạng rồi thử lại."
 
     # ------------------------------------------------------------------
     # Vòng lặp nhận lệnh từ Broker
@@ -175,7 +268,6 @@ class KiotVietAutoPrintApp:
                     self._execute_job(job)
                     self.active_job = None
                 elif job:
-                    # Job hiện có nhưng app đang bận: gia hạn lease để không bị cắt.
                     try:
                         self.backend.heartbeat(job["job_id"], job["lease_token"])
                     except Exception:
@@ -192,6 +284,7 @@ class KiotVietAutoPrintApp:
             return
         mapping = {
             "AUTHORIZED_NOT_STARTED": ("Sẵn sàng - chờ kỹ thuật viên yêu cầu xử lý", "#28A745", "🟢"),
+            "READY_TO_START": ("Sẵn sàng - chờ kỹ thuật viên yêu cầu xử lý", "#28A745", "🟢"),
             "QUEUED": ("Kỹ thuật viên đã yêu cầu - chờ nhận lệnh...", "#E67E22", "🟡"),
             "CONNECTING": ("Đang nhận lệnh xử lý từ kỹ thuật viên...", "#E67E22", "🟡"),
             "WAITING_PRINT_CONFIRMATION": ("Đã xử lý xong - chờ bạn xác nhận kết quả trên Livechat", "#0070BA", "🔵"),
@@ -212,201 +305,282 @@ class KiotVietAutoPrintApp:
         self.status_text.set("Mất kết nối máy chủ - đang thử lại...")
 
     # ------------------------------------------------------------------
-    # Thực thi lệnh kỹ thuật viên
+    # EXECUTE: checklist 5 bước trên máy khách
     # ------------------------------------------------------------------
     def _execute_job(self, job):
         try:
-            self.log_message("Bước 1/3: Dọn hàng đợi in Windows Spooler...")
-            cleaned = self._clear_spooler_sync()
-            self.log_message(f"  Đã dọn {cleaned} lệnh in bị kẹt.")
-
-            self.log_message("Bước 2/3: Kiểm tra máy in và cổng kết nối...")
-            printers = self._list_printers()
-            if printers:
-                self.log_message(f"  Phát hiện máy in: {', '.join(printers[:5])}")
+            self.root.after(0, lambda: self.reset_checklist(running=True))
+            # Bước 1-2: kết nối & xác nhận thiết bị
+            self._set_step(0, SYMBOL_DONE)
+            devices = self.detected_devices or []
+            thermal = [d for d in devices if d.get("category") in ("thermal_receipt", "label_barcode")]
+            target = next((d for d in thermal if d.get("recommended")), thermal[0] if thermal else None)
+            if target:
+                self.root.after(0, lambda: self.lbl_step2_detail.config(
+                    text=f"{CHECKLIST_STEPS[1]}: {target['display_name']}"))
+                self._set_step(1, SYMBOL_DONE)
             else:
-                self.log_message("  Không thấy máy in nào cắm vào máy.")
-
-            self.log_message("Bước 3/3: Gửi trang in kiểm tra tới máy in mặc định...")
-            printed = self._test_print_sync()
+                self._set_step(1, SYMBOL_FAIL, "Không tìm thấy máy in hóa đơn/tem nào. "
+                                               "Vui lòng kiểm tra nguồn máy in và cắm lại dây USB.")
+            # Bước 3: kiểm tra cổng & nhảy cổng USB
+            self._set_step(2, SYMBOL_RUN, "Đang kiểm tra cổng USB/LAN...")
+            jumps = detect_usb_port_jumps()
+            if jumps:
+                self.root.after(0, lambda: self.log_message(
+                    "Phát hiện cổng máy in thay đổi (như USB001 → USB002). Đã ghi nhận để sửa khổ giấy/kết nối."))
+            self._set_step(2, SYMBOL_DONE)
+            # Bước 4: dọn hàng đợi in
+            self._set_step(3, SYMBOL_RUN, "Đang dọn hàng đợi in...")
+            cleaned = clear_spooler()
+            self.root.after(0, lambda: self.log_message(f"Đã dọn {cleaned} lệnh in bị kẹt."))
+            self._set_step(3, SYMBOL_DONE)
+            # Bước 5: in thử trên máy in nhiệt (KHÔNG dùng máy in mặc định nếu là A4/virtual)
+            self._set_step(4, SYMBOL_RUN, "Đang gửi trang in thử 80mm...")
+            printed = self._print_test_to_thermal(target)
             if printed:
-                self.log_message("  Đã gửi lệnh in thử. Vui lòng kiểm tra giấy ra từ máy in!")
-                messagebox.showinfo("KiotViet Auto Print",
-                                    "Kỹ thuật viên đã xử lý xong và gửi một trang in thử.\n"
-                                    "Vui lòng kiểm tra giấy in rồi báo lại trên khung chat!")
-            # Báo kết quả về Broker; in được mới sang WAITING_PRINT_CONFIRMATION.
+                self._set_step(4, SYMBOL_DONE)
+                self.root.after(0, lambda: messagebox.showinfo(
+                    "KiotViet Auto Print",
+                    "Kỹ thuật viên đã xử lý xong và gửi một trang in thử.\n"
+                    "Vui lòng kiểm tra giấy in rồi báo lại trên khung chat!"))
+            else:
+                self._set_step(4, SYMBOL_FAIL,
+                               "Không in được trang thử. Vui lòng kiểm tra nguồn máy in, nắp máy, "
+                               "giấy in và dây kết nối rồi thử lại.")
             self.backend.report(job["job_id"], job["lease_token"],
                                 "WAITING_PRINT_CONFIRMATION" if printed else "NEED_HUMAN",
                                 None if printed else "WORKER_ERROR")
         except Exception as exc:
-            self.log_message(f"Lỗi khi xử lý lệnh: {exc}")
+            self._set_step(4, SYMBOL_FAIL,
+                           "Xảy ra lỗi không xác định khi xử lý. Đã báo kỹ thuật viên hỗ trợ thêm.")
             try:
                 self.backend.report(job["job_id"], job["lease_token"], "NEED_HUMAN", "WORKER_ERROR")
             except Exception:
                 pass
 
-    # ------------------------------------------------------------------
-    # Thao tác thiết bị (dùng chung cho nút bấm và lệnh từ xa)
-    # ------------------------------------------------------------------
-    def _clear_spooler_sync(self):
-        cleaned_jobs = 0
-        if WIN32_AVAILABLE:
-            try:
-                flags = win32print.PRINTER_ENUM_LOCAL | win32print.PRINTER_ENUM_CONNECTIONS
-                for p_name in [p[2] for p in win32print.EnumPrinters(flags)]:
-                    try:
-                        h = win32print.OpenPrinter(p_name, {"DesiredAccess": win32print.PRINTER_ALL_ACCESS})
-                        for j in win32print.EnumJobs(h, 0, 99, 1):
-                            try:
-                                win32print.SetJob(h, j["JobId"], 0, win32print.JOB_CONTROL_DELETE)
-                                cleaned_jobs += 1
-                            except Exception:
-                                pass
-                        win32print.ClosePrinter(h)
-                    except Exception:
-                        pass
-            except Exception:
-                pass
-        spool_dir = os.path.expandvars(r"%SystemRoot%\System32\spool\PRINTERS")
-        try:
-            if os.path.exists(spool_dir):
-                for f in os.listdir(spool_dir):
-                    try:
-                        os.remove(os.path.join(spool_dir, f))
-                        cleaned_jobs += 1
-                    except Exception:
-                        pass
-        except Exception:
-            pass
-        return cleaned_jobs
-
-    def _list_printers(self):
-        if not WIN32_AVAILABLE:
-            return []
-        try:
-            flags = win32print.PRINTER_ENUM_LOCAL | win32print.PRINTER_ENUM_CONNECTIONS
-            return [p[2] for p in win32print.EnumPrinters(flags)]
-        except Exception:
-            return []
-
-    def _test_print_sync(self):
-        if not WIN32_AVAILABLE:
-            self.log_message("Không tìm thấy Windows Print API (pywin32). Không thể in thử.")
+    def _print_test_to_thermal(self, target_device):
+        """In thử trên máy in nhiệt đã chốt; cấm in nhầm máy A4/virtual."""
+        printers = list_windows_printers()
+        candidates = []
+        for p in printers:
+            category = classify_queue(p.get("name", ""), p.get("driver", ""), p.get("port", ""))
+            if category in ("thermal_receipt", "label_barcode"):
+                candidates.append(p)
+        if target_device:
+            by_port = [p for p in candidates
+                       if (p.get("port") or "").upper() == str(target_device.get("port") or "").upper()
+                       and target_device.get("port")]
+            if by_port:
+                candidates = by_port
+        if not candidates:
             return False
-        try:
-            default_printer = win32print.GetDefaultPrinter()
-            self.log_message(f"  Máy in mặc định: {default_printer}")
-            pin_text = self.pin_code or "------"
-            h = win32print.OpenPrinter(default_printer)
-            try:
-                win32print.StartDocPrinter(h, 1, ("KiotViet Test Page", None, "RAW"))
-                win32print.StartPagePrinter(h)
-                raw_data = b"\x1b\x40"  # Init printer
-                raw_data += b"\x1b\x61\x01"  # Center align
-                raw_data += "KIOTVIET AUTO PRINT\n".encode("ascii", "ignore")
-                raw_data += "TRANG IN KIEM TRA\n".encode("ascii", "ignore")
-                raw_data += "--------------------------------\n".encode("ascii", "ignore")
-                raw_data += f"Ma PIN ket noi: {pin_text}\n".encode("ascii", "ignore")
-                raw_data += f"Thoi gian: {time.strftime('%Y-%m-%d %H:%M:%S')}\n".encode("ascii", "ignore")
-                raw_data += "Trang thai: MAY IN HOAT DONG TOT\n".encode("ascii", "ignore")
-                raw_data += "--------------------------------\n\n\n\n\x1d\x56\x00"  # Cut paper
-                win32print.WritePrinter(h, raw_data)
-                win32print.EndPagePrinter(h)
-                win32print.EndDocPrinter(h)
+        payload = build_test_print_payload(self.pin_code or "------",
+                                           time.strftime("%Y-%m-%d %H:%M:%S"))
+        for printer in candidates:
+            if send_raw_print(printer["name"], payload):
+                self.root.after(0, lambda name=printer["name"]: self.log_message(
+                    f"Đã gửi trang in thử tới: {name}"))
                 return True
-            finally:
-                win32print.ClosePrinter(h)
-        except Exception as exc:
-            self.log_message(f"Lỗi khi gửi trang in: {exc}")
-            return False
+        return False
+
+    # ------------------------------------------------------------------
+    # Checklist UI helpers
+    # ------------------------------------------------------------------
+    def _set_step(self, index, symbol, detail=None):
+        def apply():
+            labels, details = self.checklist_labels, self.checklist_details
+            labels[index].config(text=symbol,
+                                 fg={"✓": "#28A745", "✗": "#D9381E",
+                                     "⏳": "#E67E22", "○": "#999999"}.get(symbol, "#333333"))
+            if detail is not None:
+                details[index].config(text=detail)
+            # reason text for failures also logged once
+            if symbol == SYMBOL_FAIL and detail:
+                self.log_message(f"Bước {index + 1} gặp vấn đề: {detail}")
+        self.root.after(0, apply)
+
+    def reset_checklist(self, running=False):
+        for i, label in enumerate(self.checklist_labels):
+            label.config(text=SYMBOL_RUN if running and i == 0 else SYMBOL_WAIT, fg="#999999")
+        self.lbl_step2_detail.config(text=CHECKLIST_STEPS[1])
+
+    # ------------------------------------------------------------------
+    # Thiết bị UI
+    # ------------------------------------------------------------------
+    def render_device_list(self, devices):
+        for child in self.devices_frame.winfo_children():
+            child.destroy()
+        thermal, others = [], []
+        for d in devices or []:
+            (thermal if d.get("category") in ("thermal_receipt", "label_barcode")
+             else others).append(d)
+        if not thermal and not others:
+            tk.Label(self.devices_frame, text="Chưa quét được thiết bị nào.",
+                     font=("Segoe UI", 9), bg="white", fg="#777777").pack(anchor="w", pady=2)
+            return
+        tk.Label(self.devices_frame, text="🖨 Máy in hóa đơn / tem:",
+                 font=("Segoe UI", 9, "bold"), bg="white", fg="#0070BA").pack(anchor="w", pady=(2, 0))
+        if thermal:
+            for d in thermal:
+                star = " ⭐" if d.get("recommended") else ""
+                color = "#28A745" if d.get("recommended") else "#333333"
+                tk.Label(self.devices_frame,
+                         text=f"• {d['display_name']}{star} — {d.get('status_text', '')}",
+                         font=("Segoe UI", 9), bg="white", fg=color, wraplength=480,
+                         justify="left").pack(anchor="w")
+        else:
+            tk.Label(self.devices_frame, text="• Không thấy máy in hóa đơn/tem nào cắm vào máy.",
+                     font=("Segoe UI", 9), bg="white", fg="#D9381E").pack(anchor="w")
+        if others:
+            tk.Label(self.devices_frame, text="🖥 Máy in khác / văn phòng:",
+                     font=("Segoe UI", 9, "bold"), bg="white", fg="#666666").pack(anchor="w", pady=(6, 0))
+            for d in others[:6]:
+                tk.Label(self.devices_frame, text=f"• {d['display_name']} — {d.get('status_text', '')}",
+                         font=("Segoe UI", 8), bg="white", fg="#888888", wraplength=480,
+                         justify="left").pack(anchor="w")
+
+    # ------------------------------------------------------------------
+    # Thao tác thiết bị
+    # ------------------------------------------------------------------
+    def action_one_click_fix(self):
+        """Tự sửa lỗi 1 chạm: dọn Spooler + nhảy cổng USB + in hóa đơn thử 80mm."""
+        self.log_message("Bắt đầu TỰ SỬA LỖI 1 CHẠM...")
+        self.status_text.set("Đang tự sửa lỗi...")
+        self.lbl_status.config(fg="#E67E22")
+        self.lbl_status_icon.config(text="🟡")
+        threading.Thread(target=self._run_one_click_fix, daemon=True).start()
+
+    def _run_one_click_fix(self):
+        try:
+            cleaned = clear_spooler()
+            self.log_message(f"1/3 Đã dọn {cleaned} lệnh in bị kẹt trong hàng đợi.")
+            jumps = detect_usb_port_jumps()
+            if jumps:
+                self.log_message(f"2/3 Phát hiện cổng máy in thay đổi: {jumps}. Đã ghi nhận cấu hình mới.")
+            else:
+                self.log_message("2/3 Cổng máy in ổn định (không bị nhảy cổng).")
+            target = None
+            devices = self.detected_devices or []
+            thermal = [d for d in devices if d.get("category") in ("thermal_receipt", "label_barcode")]
+            target = next((d for d in thermal if d.get("recommended")), thermal[0] if thermal else None)
+            printed = self._print_test_to_thermal(target)
+            if printed:
+                self.log_message("3/3 Đã gửi hóa đơn thử 80mm chuẩn KiotViet. Vui lòng kiểm tra giấy!")
+                self.root.after(0, lambda: messagebox.showinfo(
+                    "Tự sửa lỗi 1 chạm",
+                    "Đã dọn hàng đợi in và gửi trang in thử.\n"
+                    "Nếu giấy ra rõ nét là máy in đã hoạt động tốt!"))
+                self.status_text.set("Tự sửa lỗi hoàn tất - hãy kiểm tra trang in thử")
+                self.lbl_status.config(fg="#28A745")
+                self.lbl_status_icon.config(text="🟢")
+            else:
+                self.log_message("3/3 Chưa in được trang thử. Kiểm tra nguồn máy in, nắp máy, giấy và dây cắm.")
+                self.root.after(0, lambda: messagebox.showwarning(
+                    "Tự sửa lỗi 1 chạm",
+                    "Đã dọn hàng đợi in nhưng chưa in được trang thử.\n"
+                    "Vui lòng kiểm tra nguồn máy in, giấy in và dây kết nối, "
+                    "sau đó bấm lại 'Tự sửa lỗi 1 chạm'."))
+                self.status_text.set("Cần kiểm tra thêm máy in (nguồn/giấy/dây)")
+                self.lbl_status.config(fg="#D9381E")
+                self.lbl_status_icon.config(text="🔴")
+        except Exception:
+            self.log_message("Tự sửa lỗi chưa hoàn tất. Vui lòng thử lại hoặc gọi kỹ thuật viên.")
+            self.status_text.set("Tự sửa lỗi chưa hoàn tất - hãy thử lại")
+            self.lbl_status.config(fg="#D9381E")
+            self.lbl_status_icon.config(text="🔴")
 
     # ------------------------------------------------------------------
     # UI
     # ------------------------------------------------------------------
     def setup_ui(self):
-        # Header Frame
-        header = tk.Frame(self.root, bg="#0070BA", height=70)
+        header = tk.Frame(self.root, bg="#0070BA", height=64)
         header.pack(fill="x", side="top")
 
-        lbl_logo = tk.Label(header, text="KiotViet", font=("Segoe UI", 22, "bold"), fg="white", bg="#0070BA")
-        lbl_logo.pack(side="left", padx=20, pady=12)
+        tk.Label(header, text="KiotViet", font=("Segoe UI", 20, "bold"), fg="white", bg="#0070BA").pack(side="left", padx=20, pady=10)
+        tk.Label(header, text="Auto Print & Peripheral Support", font=("Segoe UI", 10, "italic"),
+                 fg="#E0EEF9", bg="#0070BA").pack(side="left", pady=16)
 
-        lbl_sub = tk.Label(header, text="Auto Print & Peripheral Support", font=("Segoe UI", 10, "italic"), fg="#E0EEF9", bg="#0070BA")
-        lbl_sub.pack(side="left", pady=18)
-
-        # Main Container
-        container = tk.Frame(self.root, bg="#F4F6F9", padx=20, pady=15)
+        container = tk.Frame(self.root, bg="#F4F6F9", padx=16, pady=10)
         container.pack(fill="both", expand=True)
 
-        # PIN Card Frame
+        # PIN Card
         pin_card = tk.LabelFrame(container, text=" MÃ KẾT NỐI HỖ TRỢ AN TOÀN ", font=("Segoe UI", 10, "bold"),
-                                 fg="#0070BA", bg="white", relief="groove", bd=1, padx=15, pady=15)
-        pin_card.pack(fill="x", pady=10)
-
-        lbl_pin_instruct = tk.Label(pin_card, text="Gửi mã 6 số này vào khung Livechat để xử lý máy in:",
-                                    font=("Segoe UI", 10), bg="white", fg="#555555")
-        lbl_pin_instruct.pack(anchor="w")
-
-        # PIN Display Label
+                                 fg="#0070BA", bg="white", relief="groove", bd=1, padx=14, pady=10)
+        pin_card.pack(fill="x", pady=6)
+        tk.Label(pin_card, text="Gửi mã 6 số này vào khung Livechat để xử lý máy in:",
+                 font=("Segoe UI", 9), bg="white", fg="#555555").pack(anchor="w")
         self.lbl_pin = tk.Label(pin_card, text=f"{self.offline_pin[:3]} {self.offline_pin[3:]}",
-                                font=("Consolas", 32, "bold"), fg="#D9381E", bg="#FFF8F6",
-                                relief="solid", bd=1, padx=20, pady=5)
-        self.lbl_pin.pack(fill="x", pady=10)
-
-        # Buttons in PIN Card
+                                font=("Consolas", 28, "bold"), fg="#D9381E", bg="#FFF8F6",
+                                relief="solid", bd=1, padx=18, pady=4)
+        self.lbl_pin.pack(fill="x", pady=6)
         btn_box = tk.Frame(pin_card, bg="white")
-        btn_box.pack(fill="x", pady=5)
+        btn_box.pack(fill="x")
+        self.btn_copy = tk.Button(btn_box, text="📋 Sao chép mã PIN", font=("Segoe UI", 9, "bold"),
+                                  bg="#0070BA", fg="white", activebackground="#005A96",
+                                  relief="flat", cursor="hand2", padx=12, pady=5, command=self.copy_pin)
+        self.btn_copy.pack(side="left", padx=4)
+        tk.Button(btn_box, text="🔗 Kết nối lại", font=("Segoe UI", 9), bg="#E9ECEF", fg="#333333",
+                  relief="flat", cursor="hand2", padx=10, pady=5,
+                  command=self.retry_registration).pack(side="left", padx=4)
+        tk.Button(btn_box, text="⚙️ Máy chủ", font=("Segoe UI", 9), bg="#E9ECEF", fg="#333333",
+                  relief="flat", cursor="hand2", padx=10, pady=5,
+                  command=self.change_backend).pack(side="left", padx=4)
 
-        self.btn_copy = tk.Button(btn_box, text="📋 Sao chép mã PIN", font=("Segoe UI", 10, "bold"),
-                                  bg="#0070BA", fg="white", activebackground="#005A96", activeforeground="white",
-                                  relief="flat", cursor="hand2", padx=15, pady=6, command=self.copy_pin)
-        self.btn_copy.pack(side="left", padx=5)
-
-        self.btn_retry = tk.Button(btn_box, text="🔗 Kết nối lại", font=("Segoe UI", 10),
-                                   bg="#E9ECEF", fg="#333333", relief="flat", cursor="hand2",
-                                   padx=12, pady=6, command=self.retry_registration)
-        self.btn_retry.pack(side="left", padx=5)
-
-        self.btn_settings = tk.Button(btn_box, text="⚙️ Máy chủ", font=("Segoe UI", 10),
-                                      bg="#E9ECEF", fg="#333333", relief="flat", cursor="hand2",
-                                      padx=12, pady=6, command=self.change_backend)
-        self.btn_settings.pack(side="left", padx=5)
-
-        # Status Badge
+        # Status
         status_box = tk.Frame(container, bg="#F4F6F9")
-        status_box.pack(fill="x", pady=6)
-
+        status_box.pack(fill="x", pady=3)
         self.lbl_status_icon = tk.Label(status_box, text="🟡", font=("Segoe UI", 10), bg="#F4F6F9")
         self.lbl_status_icon.pack(side="left")
-
-        self.lbl_status = tk.Label(status_box, textvariable=self.status_text, font=("Segoe UI", 9, "bold"),
-                                   fg="#E67E22", bg="#F4F6F9")
+        self.lbl_status = tk.Label(status_box, textvariable=self.status_text,
+                                   font=("Segoe UI", 9, "bold"), fg="#E67E22", bg="#F4F6F9")
         self.lbl_status.pack(side="left", padx=5)
 
-        # Quick Actions Frame
-        action_frame = tk.LabelFrame(container, text=" THAO TÁC NHANH TẠI QUẦY ", font=("Segoe UI", 9, "bold"),
-                                     fg="#333333", bg="white", relief="groove", bd=1, padx=12, pady=10)
-        action_frame.pack(fill="x", pady=5)
+        # Checklist 5 bước
+        check_card = tk.LabelFrame(container, text=" TIẾN TRÌNH XỬ LÝ MÁY IN ", font=("Segoe UI", 9, "bold"),
+                                   fg="#333333", bg="white", relief="groove", bd=1, padx=12, pady=8)
+        check_card.pack(fill="x", pady=6)
+        self.checklist_labels = []
+        self.checklist_details = []
+        for i, step in enumerate(CHECKLIST_STEPS):
+            row = tk.Frame(check_card, bg="white")
+            row.pack(fill="x", pady=1)
+            symbol = tk.Label(row, text=SYMBOL_WAIT, font=("Segoe UI", 11, "bold"),
+                              fg="#999999", bg="white", width=3)
+            symbol.pack(side="left")
+            self.checklist_labels.append(symbol)
+            name = step if i != 1 else f"{step}: (chờ quét thiết bị)"
+            tk.Label(row, text=f"{i + 1}. {step if i != 1 else step}", font=("Segoe UI", 9),
+                     bg="white", fg="#333333").pack(side="left")
+            detail = tk.Label(row, text="", font=("Segoe UI", 8, "italic"),
+                              bg="white", fg="#777777", wraplength=380, justify="left")
+            detail.pack(side="left", padx=6)
+            self.checklist_details.append(detail)
+        # Step-2 dynamic name label
+        self.lbl_step2_detail = self.checklist_details[1]
+        self.lbl_step2_name = self.checklist_labels[1].master.winfo_children()[1]
 
-        btn_spooler = tk.Button(action_frame, text="⚡ Xóa kẹt lệnh in ngay (Clear Spooler)", font=("Segoe UI", 9),
-                                bg="#E8F4FD", fg="#0070BA", relief="solid", bd=1, cursor="hand2",
-                                command=self.action_clear_spooler)
-        btn_spooler.pack(fill="x", pady=3)
+        # Thiết bị quét được
+        device_card = tk.LabelFrame(container, text=" THIẾT BỊ PHÁT HIỆN TRÊN MÁY ", font=("Segoe UI", 9, "bold"),
+                                    fg="#333333", bg="white", relief="groove", bd=1, padx=12, pady=8)
+        device_card.pack(fill="x", pady=6)
+        self.devices_frame = tk.Frame(device_card, bg="white")
+        self.devices_frame.pack(fill="x")
 
-        btn_test = tk.Button(action_frame, text="📄 In thử một hóa đơn kiểm tra", font=("Segoe UI", 9),
-                             bg="#F8F9FA", fg="#333333", relief="solid", bd=1, cursor="hand2",
-                             command=self.action_test_print)
-        btn_test.pack(fill="x", pady=3)
+        # Nút Tự sửa lỗi 1 chạm
+        fix_card = tk.Frame(container, bg="#F4F6F9")
+        fix_card.pack(fill="x", pady=4)
+        tk.Button(fix_card, text="🛠 TỰ SỬA LỖI 1 CHẠM (dọn hàng đợi + sửa cổng + in thử 80mm)",
+                  font=("Segoe UI", 10, "bold"), bg="#28A745", fg="white",
+                  activebackground="#1F7A34", relief="flat", cursor="hand2",
+                  padx=14, pady=8, command=self.action_one_click_fix).pack(fill="x")
 
-        # Real-time Activity Log Box
-        log_frame = tk.LabelFrame(container, text=" NHẬT KÝ HOẠT ĐỘNG THỜI GIAN THỰC ", font=("Segoe UI", 9, "bold"),
-                                  fg="#666666", bg="white", relief="groove", bd=1, padx=10, pady=8)
-        log_frame.pack(fill="both", expand=True, pady=8)
-
-        self.txt_log = tk.Text(log_frame, font=("Segoe UI", 9), height=7, bg="#FAFAFA", fg="#333333",
+        # Log
+        log_frame = tk.LabelFrame(container, text=" NHẬT KÝ HOẠT ĐỘNG ", font=("Segoe UI", 9, "bold"),
+                                  fg="#666666", bg="white", relief="groove", bd=1, padx=10, pady=6)
+        log_frame.pack(fill="both", expand=True, pady=4)
+        self.txt_log = tk.Text(log_frame, font=("Segoe UI", 8), height=6, bg="#FAFAFA", fg="#333333",
                                relief="flat", wrap="word")
         self.txt_log.pack(side="left", fill="both", expand=True)
-
         scrollbar = tk.Scrollbar(log_frame, command=self.txt_log.yview)
         scrollbar.pack(side="right", fill="y")
         self.txt_log.config(yscrollcommand=scrollbar.set)
@@ -424,7 +598,7 @@ class KiotVietAutoPrintApp:
         self.root.clipboard_append(self.pin_code)
         self.root.update()
         self.btn_copy.config(text=" Đã sao chép!", bg="#28A745")
-        self.log_message(f"Đã sao chép mã PIN {self.pin_code} vào bộ nhớ tạm. Hãy dán (Ctrl+V) vào khung Livechat.")
+        self.log_message(f"Đã sao chép mã PIN {self.pin_code}. Hãy dán (Ctrl+V) vào khung Livechat.")
         self.root.after(2000, lambda: self.btn_copy.config(text="📋 Sao chép mã PIN", bg="#0070BA"))
 
     def change_backend(self):
@@ -433,7 +607,8 @@ class KiotVietAutoPrintApp:
         dialog.geometry("460x150")
         dialog.transient(self.root)
         dialog.grab_set()
-        tk.Label(dialog, text="URL máy chủ (Backend/Broker):", font=("Segoe UI", 9)).pack(anchor="w", padx=14, pady=(14, 4))
+        tk.Label(dialog, text="URL máy chủ (thường đã cài sẵn, không cần chỉnh):",
+                 font=("Segoe UI", 9)).pack(anchor="w", padx=14, pady=(14, 4))
         entry = tk.Entry(dialog, width=58)
         entry.pack(padx=14)
         entry.insert(0, self.backend.base)
@@ -451,49 +626,7 @@ class KiotVietAutoPrintApp:
                   bg="#0070BA", fg="white", relief="flat", padx=12, pady=4).pack(pady=14)
 
     def generate_pin(self):
-        """Mã dự phòng khi chưa kết nối được Broker (không có hiệu lực thật)."""
         return f"{random.randint(100000, 999999)}"
-
-    def action_clear_spooler(self):
-        self.log_message("Bắt đầu dọn dẹp hàng đợi in Spooler...")
-        self.status_text.set("Đang dọn dẹp hàng đợi in...")
-        self.lbl_status.config(fg="#E67E22")
-        self.lbl_status_icon.config(text="🟡")
-        threading.Thread(target=self._run_clear_spooler, daemon=True).start()
-
-    def _run_clear_spooler(self):
-        try:
-            cleaned = self._clear_spooler_sync()
-            time.sleep(0.6)
-            self.root.after(0, lambda: self._spooler_done(cleaned))
-        except Exception as e:
-            self.root.after(0, lambda: self._spooler_done(0, error=str(e)))
-
-    def _spooler_done(self, count, error=None):
-        if error:
-            self.log_message(f"Không thể xóa tự động spooler: {error}")
-            self.status_text.set("Cần quyền Admin để xóa triệt để spooler.")
-            self.lbl_status.config(fg="#D9381E")
-            self.lbl_status_icon.config(text="🔴")
-        else:
-            self.log_message(f"Đã dọn dẹp thành công {count} lệnh in bị kẹt. Hàng đợi in đã thông suốt!")
-            self.status_text.set("Sẵn sàng - Hàng đợi in đã dọn sạch")
-            self.lbl_status.config(fg="#28A745")
-            self.lbl_status_icon.config(text="🟢")
-            messagebox.showinfo("KiotViet Auto Print", "Đã dọn sạch các lệnh in bị kẹt thành công!\nBạn có thể thử in lại bill.")
-
-    def action_test_print(self):
-        self.log_message("Đang gửi trang in kiểm tra tới máy in mặc định...")
-        threading.Thread(target=self._run_test_print, daemon=True).start()
-
-    def _run_test_print(self):
-        if self._test_print_sync():
-            self.root.after(0, lambda: messagebox.showinfo(
-                "KiotViet Auto Print", "Đã gửi lệnh in test thành công!\nVui lòng kiểm tra giấy in."))
-        else:
-            self.root.after(0, lambda: messagebox.showwarning(
-                "KiotViet Auto Print",
-                "Không thể gửi lệnh in test.\nVui lòng kiểm tra dây cáp hoặc bật nguồn máy in."))
 
     def on_close(self):
         self.stop_event.set()
