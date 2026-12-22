@@ -62,8 +62,8 @@ class ExecutionService:
             if row['expires'] < self.broker.clock():raise Problem(409,'SUPPORT_SESSION_EXPIRED')
         return row
 
-    def grant_from_local_console(self, install_and_print_consent):
-        """Called by localhost console only, never registered as an MCP tool."""
+    def grant_from_local_console(self, install_and_print_consent, allow_concurrent=False):
+        """Called by localhost console or multi-client cloud broker, never registered as an MCP tool."""
         if not bool_value(install_and_print_consent):raise Problem(409,'CUSTOMER_CONSENT_REQUIRED')
         with self.lock:
             if self.runtime_error:raise Problem(409,'WORKER_UNAVAILABLE')
@@ -71,12 +71,13 @@ class ExecutionService:
             ready=self.readiness()
             if ready.get('ready') is not True:raise Problem(409,ready.get('reason_code') or 'EXECUTOR_NOT_READY')
             now=self.broker.clock()
-            with self.broker.lock:
-                active=self.broker.db.execute('''SELECT g.code_hash FROM mcp_execution_grants g
-                  LEFT JOIN jobs j ON j.id=g.job_id WHERE
-                  (g.job_id IS NULL AND g.revoked=0 AND g.expires>=?) OR
-                  (j.status NOT IN ('COMPLETED','FAILED','NEED_HUMAN','CANCELLED'))''',(now,)).fetchone()
-            if active:raise Problem(409,'ACTIVE_SUPPORT_SESSION_EXISTS')
+            if not allow_concurrent:
+                with self.broker.lock:
+                    active=self.broker.db.execute('''SELECT g.code_hash FROM mcp_execution_grants g
+                      LEFT JOIN jobs j ON j.id=g.job_id WHERE
+                      (g.job_id IS NULL AND g.revoked=0 AND g.expires>=?) OR
+                      (j.status NOT IN ('COMPLETED','FAILED','NEED_HUMAN','CANCELLED'))''',(now,)).fetchone()
+                if active:raise Problem(409,'ACTIVE_SUPPORT_SESSION_EXISTS')
             conversation='conv_EXEC_LAB_'+uuid.uuid4().hex
             if self.broker.settings.mode=='windows_local':
                 session=self.broker.create_local_session({'conversation_id':conversation,

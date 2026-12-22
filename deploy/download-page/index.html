@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KiotViet Auto Print — Hỗ trợ cài đặt & sửa lỗi máy in tự động</title>
+  <style>
+    :root { --primary: #0070BA; --primary-dark: #005894; --green: #28A745; --bg: #F4F6F9; --text: #1F2937; --muted: #6B7280; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: "Segoe UI", system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); }
+    header { background: var(--primary); color: #fff; padding: 20px 16px; text-align: center; }
+    header h1 { margin: 0; font-size: 26px; letter-spacing: 0.2px; }
+    header p { margin: 6px 0 0; opacity: 0.92; font-size: 14px; }
+    main { max-width: 720px; margin: 28px auto; padding: 0 16px 40px; }
+    .card { background: #fff; border-radius: 12px; padding: 28px; box-shadow: 0 4px 16px rgba(0,0,0,0.06); margin-bottom: 20px; }
+    .hero { text-align: center; }
+    .badge { display: inline-block; background: #E6F4EA; color: #1E7E34; font-weight: 600; font-size: 13px; padding: 4px 12px; border-radius: 999px; margin-bottom: 12px; }
+    .btn-download { display: inline-block; background: var(--green); color: #fff; text-decoration: none; font-size: 18px; font-weight: 700; padding: 16px 32px; border-radius: 10px; margin: 14px 0 8px; box-shadow: 0 4px 12px rgba(40,167,69,0.28); transition: transform 0.12s ease, background 0.12s ease; }
+    .btn-download:hover { background: #218838; transform: translateY(-1px); }
+    .meta { font-size: 13px; color: var(--muted); }
+    .steps { display: grid; gap: 14px; margin-top: 12px; }
+    .step { display: flex; gap: 14px; align-items: flex-start; padding: 14px; background: #F9FAFB; border-radius: 10px; border: 1px solid #E5E7EB; }
+    .num { flex: 0 0 32px; height: 32px; border-radius: 50%; background: var(--primary); color: #fff; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+    .step h3 { margin: 0 0 4px; font-size: 15px; }
+    .step p { margin: 0; font-size: 14px; color: var(--muted); line-height: 1.5; }
+    .tip { background: #EFF6FF; border-left: 4px solid var(--primary); padding: 14px 16px; border-radius: 8px; font-size: 14px; line-height: 1.55; }
+    .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    .chip { background: #F3F4F6; border: 1px solid #E5E7EB; border-radius: 999px; padding: 5px 12px; font-size: 13px; color: #374151; }
+    footer { text-align: center; font-size: 12px; color: var(--muted); margin-top: 24px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>KiotViet Auto Print</h1>
+    <p>Trợ lý Kỹ thuật Tự động — Cài đặt & sửa lỗi máy in hóa đơn, tem mã vạch, két tiền, quét mã</p>
+  </header>
+
+  <main>
+    <section class="card hero">
+      <span class="badge">Phiên bản v3.0 — Windows 10 / 11 (64-bit) • Chạy ngay không cần cài đặt</span>
+      <h2 style="margin: 8px 0 6px;">Xử lý lỗi máy in tự động trong 30 giây</h2>
+      <p class="meta">Không cần UltraViewer • Cài driver ngầm không hiện cửa sổ phức tạp • Khóa chống in nhầm máy in văn phòng A4</p>
+      <a class="btn-download" href="https://github.com/Quang-kov/KiotViet-Auto-Print-Release/releases/download/v3.0/KiotViet_Auto_Print_v3.0.exe">
+        ⬇ Tải KiotViet Auto Print (17 MB)
+      </a>
+      <div class="meta">Tệp an toàn từ KiotViet Release • Hoạt động với máy tính thu ngân Windows</div>
+    </section>
+
+    <section class="card">
+      <h2 style="margin-top: 0; font-size: 18px;">Hướng dẫn 3 bước nhanh</h2>
+      <div class="steps">
+        <div class="step">
+          <div class="num">1</div>
+          <div>
+            <h3>Tải & mở ứng dụng trên máy tính thu ngân</h3>
+            <p>Bấm nút xanh phía trên để tải file <strong>KiotViet_Auto_Print_v3.0.exe</strong>, sau đó mở lên (chọn <em>Yes</em> nếu Windows hỏi quyền quản trị).</p>
+          </div>
+        </div>
+        <div class="step">
+          <div class="num">2</div>
+          <div>
+            <h3>Gửi mã PIN 6 số vào khung Livechat KiotViet</h3>
+            <p>Bấm nút <strong>Sao chép mã PIN</strong> và dán vào khung chat hỗ trợ, xác nhận đúng tên máy in bạn muốn cài.</p>
+          </div>
+        </div>
+        <div class="step">
+          <div class="num">3</div>
+          <div>
+            <h3>Nhận trang in thử tự động</h3>
+            <p>Hệ thống tự cài driver chuẩn, dọn hàng đợi kẹt và in 1 tờ hóa đơn/tem thử ngay trên máy in của bạn.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="tip" style="margin-top: 16px;">
+        <strong>Lưu ý Windows SmartScreen:</strong> Nếu Windows hiện bảng xanh <em>"Windows protected your PC"</em>, bạn chỉ cần bấm chữ <strong>More info</strong> (Thông tin thêm) → bấm nút <strong>Run anyway</strong> (Vẫn chạy) là ứng dụng sẽ mở ngay.
+      </div>
+    </section>
+
+    <section class="card">
+      <h2 style="margin-top: 0; font-size: 16px;">Thiết bị thu ngân được hỗ trợ (8/8 nhóm)</h2>
+      <div class="chips">
+        <span class="chip">🖨 Máy in bill USB 80mm / 58mm (KV804, K58, Xprinter, KPOS, Epson TM...)</span>
+        <span class="chip">🌐 Máy in bếp / bar mạng LAN (9100)</span>
+        <span class="chip">🏷 Máy in tem mã vạch (XP-365B, XP-350B, Godex, TSC, Gprinter)</span>
+        <span class="chip">💵 Két đựng tiền RJ11</span>
+        <span class="chip">🔍 Máy quét mã vạch & bộ gõ UniKey</span>
+        <span class="chip">📱 Màn hình phụ VietQR / VFD</span>
+        <span class="chip">🔊 Loa thông báo QR KV66</span>
+        <span class="chip">👆 Máy chấm công LAN 4370</span>
+      </div>
+    </section>
+
+    <footer>© 2026 KiotViet Auto Print Support</footer>
+  </main>
+</body>
+</html>

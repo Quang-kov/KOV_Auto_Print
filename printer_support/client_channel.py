@@ -148,7 +148,9 @@ class ClientChannel:
                                 "UPDATE jobs SET status='CANCELLED', updated=? "
                                 "WHERE id=? AND status NOT IN ('COMPLETED','FAILED','NEED_HUMAN','CANCELLED')",
                                 (now_check, g['job_id']))
-        grant = service.grant_from_local_console(True)
+        import os
+        multi_client = os.environ.get('KOV_MULTI_CLIENT', '').strip().lower() in {'1', 'true', 'yes'}
+        grant = service.grant_from_local_console(True, allow_concurrent=multi_client)
         code, pin = grant['support_session_code'], grant['short_pin']
         now = self.broker.clock()
         client_id = 'cli_' + secrets.token_urlsafe(24)
