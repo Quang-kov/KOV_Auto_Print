@@ -619,37 +619,45 @@ def add_driver_via_api(driver_dir, win32print_module=None, info=None, library=No
     return ok, step
 
 
-def detect_usb_port_for_device(probe=None):
-    """USB00x port currently bound to the VID_1FC9&PID_2016 PnP device.
+def detect_usb_port_for_device(probe=None, used_ports=None):
+    """Pick the best USB00x port for a newly installed printer.
 
-    `probe` injectable: fn() -> list of USB00x port names in use. Falls back
-    to USB001 when the probe is unavailable or finds nothing.
+    When multiple USB thermal printers are attached (e.g. KV804 on USB001 and
+    a newly plugged POS-58 on USB002), prefer a free USB00x port not already
+    bound to another queue. Falls back to the first USB00x port or 'USB001'.
     """
     if probe is not None:
-        ports = probe()
-        if ports:
-            return sorted(ports)[0]
+        ports = sorted(probe() or [])
+    else:
+        try:
+            ports = sorted(p['name'] for p in _enumerate_spooler_ports()
+                           if re.fullmatch(r'USB00\d', p['name'], re.IGNORECASE))
+        except Exception:
+            ports = []
+    if not ports:
         return 'USB001'
-    try:
-        import win32print
-        # A driverless USB print device does not own a spooler port yet; the
-        # port appears once Windows binds the driver. USB001 is the stock
-        # assignment and the verification step corrects a drift.
-        ports = sorted(p['name'] for p in _enumerate_spooler_ports()
-                       if re.fullmatch(r'USB00\d', p['name']))
-        return ports[0] if ports else 'USB001'
-    except Exception:
-        return 'USB001'
+    if used_ports:
+        taken = {str(u).upper() for u in used_ports if u}
+        free = [p for p in ports if p.upper() not in taken]
+        if free:
+            return free[0]
+    return ports[0]
 
 
 def _enumerate_spooler_ports(module=None):
-    module = module
     try:
         if module is None:
             import win32print as module  # noqa: N813
         ports = []
-        for name, _monitor in module.EnumPorts(None, 1) or []:
-            ports.append({'name': name})
+        for item in module.EnumPorts(None, 1) or []:
+            if isinstance(item, dict):
+                name = item.get('Name') or item.get('pName') or ''
+            elif isinstance(item, (tuple, list)) and item:
+                name = item[0]
+            else:
+                name = str(item)
+            if name:
+                ports.append({'name': str(name)})
         return ports
     except Exception:
         return []
@@ -848,6 +856,22 @@ def silent_install_api(source_dir=None, driver_dir=None, printers=None,
         'Vui lòng kiểm tra dây USB, bật nguồn máy in rồi thử lại.')
 
 
+def _entry_queue_installed(entry, printers=None):
+    """True only when a Windows queue for THIS specific catalog entry exists."""
+    queues = list_queues() if printers is None else list(printers)
+    target_name = entry['printer_name'].lower()
+    target_driver = entry['driver_name'].lower()
+    for q in queues:
+        name = str(q.get('name', '')).lower()
+        driver = str(q.get('driver', '')).lower()
+        port = str(q.get('port', '')).upper()
+        if (name == target_name or driver == target_driver) and (
+            port.startswith('USB') or port.startswith('IP_')
+        ):
+            return True
+    return False
+
+
 def silent_install_device(target_device, source_dir=None, driver_dir=None,
                           printers=None, is_admin=None, win32print_module=None,
                           detect_port=None, add_queue=None, create_lan_port_fn=None,
@@ -862,8 +886,8 @@ def silent_install_device(target_device, source_dir=None, driver_dir=None,
     entry = resolve_catalog_entry(target_device)
     connection = str((target_device or {}).get('connection', 'USB')).upper()
     device_port = (target_device or {}).get('port')
-    if kv804_queue_installed(printers) and connection != 'LAN':
-        return True, 'ALREADY_INSTALLED', 'Driver KV804 đã sẵn sàng trên máy.'
+    if _entry_queue_installed(entry, printers) and connection != 'LAN':
+        return True, 'ALREADY_INSTALLED', f"Driver {entry['printer_name']} đã sẵn sàng trên máy."
     if not has_admin_rights(is_admin):
         return False, 'ADMIN_REQUIRED', (
             'Cần quyền Administrator (quản trị viên) để cài driver. '
@@ -911,7 +935,9 @@ def silent_install_device(target_device, source_dir=None, driver_dir=None,
         if detect_port is not None:
             queue_port = detect_port()
         else:
-            queue_port = detect_usb_port_for_device()
+            existing_queues = list_queues() if printers is None else list(printers)
+            used_ports = [q.get('port') for q in existing_queues if q.get('port')]
+            queue_port = detect_usb_port_for_device(used_ports=used_ports)
     queue_spec = {
         'pPrinterName': entry['printer_name'],
         'pDriverName': entry['driver_name'],

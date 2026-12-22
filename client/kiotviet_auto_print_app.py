@@ -25,7 +25,7 @@ from printer_support.receipt_fix import (
 )
 from printer_support import client_driver_install, silent_driver_install
 
-APP_VERSION = "2.7.0"
+APP_VERSION = "2.8.0"
 
 # Windows printing & spooler API imports
 try:
@@ -410,6 +410,18 @@ class KiotVietAutoPrintApp:
                        and target_device.get("port")]
             if by_port:
                 candidates = by_port
+            else:
+                entry = silent_driver_install.resolve_catalog_entry(target_device)
+                wanted_names = {
+                    str(entry.get("printer_name", "")).lower(),
+                    str(entry.get("driver_name", "")).lower(),
+                    str(target_device.get("display_name", "")).lower(),
+                } - {""}
+                by_name = [p for p in candidates
+                           if str(p.get("name", "")).lower() in wanted_names
+                           or str(p.get("driver", "")).lower() in wanted_names]
+                if by_name:
+                    candidates = by_name
         if not candidates:
             return False
         payload = build_test_print_payload(self.pin_code or "------",
