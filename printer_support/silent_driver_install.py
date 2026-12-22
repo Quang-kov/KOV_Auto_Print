@@ -533,7 +533,6 @@ def build_driver_info_3w(driver_dir, entry_name=DRIVER_NAME,
     cfg_ptr, cfg_buf = _unicode_ptr(os.path.join(directory, config_file))
     help_ptr, help_buf = _unicode_ptr(os.path.join(directory, help_file))
     dep_ptr, dep_buf = _dependent_files_buffer(dependent)
-    monitor_ptr, monitor_buf = _unicode_ptr('Local Print Monitor')
     dtype_ptr, dtype_buf = _unicode_ptr('RAW')
     info = DRIVER_INFO_3W(
         cVersion=3,
@@ -544,12 +543,12 @@ def build_driver_info_3w(driver_dir, entry_name=DRIVER_NAME,
         pConfigFile=cfg_ptr,
         pHelpFile=help_ptr,
         pDependentFiles=dep_ptr,
-        pMonitorName=monitor_ptr,
+        pMonitorName=None,
         pDefaultDataType=dtype_ptr,
     )
-    # Keep every buffer alive until the call completes.
-    buffers = [name_buf, env_buf, path_buf, data_buf, cfg_buf, help_buf,
-               dep_buf, monitor_buf, dtype_buf]
+    # Keep every buffer AND the struct itself alive until the call completes.
+    buffers = [info, name_buf, env_buf, path_buf, data_buf, cfg_buf, help_buf,
+               dep_buf, dtype_buf]
     # Attach the storages to the struct so they live exactly as long as any
     # pointer derived from it (prevents use-after-free across the FFI call).
     info._kov_buffers = buffers
@@ -586,9 +585,11 @@ def _add_printer_driver_exw(driver_dir, info=None, library=None):
         else:
             pointer, buffers = info
         try:
+            library.AddPrinterDriverExW.argtypes = [
+                ctypes.c_wchar_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32]
             library.AddPrinterDriverExW.restype = ctypes.c_int  # BOOL
         except AttributeError:
-            pass  # test fakes may expose plain methods without restype support
+            pass  # test fakes may expose plain methods without argtypes/restype support
         result = library.AddPrinterDriverExW(None, 3, pointer,
                                              APD_COPY_ALL_FILES | APD_INSTALL_WARNED_DRIVER)
         if result:
