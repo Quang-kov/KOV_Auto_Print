@@ -22,6 +22,7 @@ Driver needs admin on stock Windows 10/11); everything after runs hidden.
 All Windows work sits behind injectable callables so the decision logic
 unit tests fully on any platform.
 """
+import ctypes
 import os
 import re
 import subprocess
@@ -458,24 +459,163 @@ def build_driver_info_3(driver_dir):
     }
 
 
-def add_driver_via_api(driver_dir, win32print_module=None, info=None):
-    """Register a driver through AddPrinterDriver (level 3).
+# ---------------------------------------------------------------------------
+# v2.4: direct Win32 AddPrinterDriverExW via ctypes.
+#
+# pywin32 does NOT expose win32print.AddPrinterDriver (verified on real
+# Windows 10 x64: AttributeError), so the driver registration goes straight
+# to winspool.drv!AddPrinterDriverExW through ctypes.
+# ---------------------------------------------------------------------------
 
-    `info` overrides the default KV804 DRIVER_INFO_3 (used by the universal
-    engine for other catalog families). Returns (ok, step); raises nothing.
+APD_COPY_ALL_FILES = 0x00000004
+APD_INSTALL_WARNED_DRIVER = 0x00008000
+
+
+class DRIVER_INFO_3W(ctypes.Structure):
+    """Win32 DRIVER_INFO_3W layout (W = Unicode)."""
+    _fields_ = [
+        ('cVersion', ctypes.c_ulong),          # DWORD
+        ('pName', ctypes.c_void_p),            # LPCWSTR
+        ('pEnvironment', ctypes.c_void_p),    # LPCWSTR
+        ('pDriverPath', ctypes.c_void_p),     # LPCWSTR
+        ('pDataFile', ctypes.c_void_p),        # LPCWSTR
+        ('pConfigFile', ctypes.c_void_p),      # LPCWSTR
+        ('pHelpFile', ctypes.c_void_p),        # LPCWSTR
+        ('pDependentFiles', ctypes.c_void_p),  # LPWSTR, double-NUL-terminated
+        ('pMonitorName', ctypes.c_void_p),     # LPCWSTR
+        ('pDefaultDataType', ctypes.c_void_p), # LPCWSTR
+    ]
+
+
+def _utf16_buffer(text):
+    """Exact UTF-16LE buffer for Win32 LPWSTR fields.
+
+    create_unicode_buffer() follows the platform wchar_t size (4 bytes on
+    Linux, 2 on Windows), so memory layout would differ between dev and
+    target. Building from explicit UTF-16LE bytes guarantees the exact Win32
+    layout everywhere. Returns (c_void_p, storage buffer owning the memory).
     """
-    module = win32print_module
-    if module is None:
-        try:
-            import win32print as module  # noqa: N813
-        except ImportError:
-            return False, 'WIN32_UNAVAILABLE'
-    driver_info = info or build_driver_info_3(driver_dir)
+    raw = text.encode('utf-16-le') + b'\x00\x00'  # one NUL word terminator
+    storage = (ctypes.c_ubyte * len(raw)).from_buffer_copy(raw)
+    return ctypes.cast(storage, ctypes.c_void_p), storage
+
+
+def _unicode_ptr(text):
+    """LPCWSTR as c_void_p backed by an exact UTF-16LE buffer."""
+    return _utf16_buffer(text)
+
+
+def _dependent_files_buffer(files):
+    """Double-NUL-terminated UTF-16LE multi-sz for pDependentFiles.
+
+    Declared as c_void_p so ctypes never truncates at the first embedded NUL;
+    the Win32 API reads until the terminating double NUL.
+    """
+    multi_sz = "\0".join(files) + "\0"  # last element ends with NUL; the
+    # extra NUL word appended by _utf16_buffer completes the double terminator.
+    return _utf16_buffer(multi_sz)
+
+
+def build_driver_info_3w(driver_dir, entry_name=DRIVER_NAME,
+                         data_file='KV804.GPD', config_file='UNIDRVUI.DLL',
+                         help_file='UNIDRV.HLP', driver_path='UNIDRV.DLL',
+                         dependent=None):
+    """Build the ctypes DRIVER_INFO_3W + keep buffer references alive.
+
+    Returns (pointer, buffers) where buffers must outlive the call.
+    """
+    directory = str(driver_dir)
+    dependent = list(dependent or DEPENDENT_FILES)
+    name_ptr, name_buf = _unicode_ptr(entry_name)
+    env_ptr, env_buf = _unicode_ptr('Windows x64')
+    path_ptr, path_buf = _unicode_ptr(os.path.join(directory, driver_path))
+    data_ptr, data_buf = _unicode_ptr(os.path.join(directory, data_file))
+    cfg_ptr, cfg_buf = _unicode_ptr(os.path.join(directory, config_file))
+    help_ptr, help_buf = _unicode_ptr(os.path.join(directory, help_file))
+    dep_ptr, dep_buf = _dependent_files_buffer(dependent)
+    monitor_ptr, monitor_buf = _unicode_ptr('Local Print Monitor')
+    dtype_ptr, dtype_buf = _unicode_ptr('RAW')
+    info = DRIVER_INFO_3W(
+        cVersion=3,
+        pName=name_ptr,
+        pEnvironment=env_ptr,
+        pDriverPath=path_ptr,
+        pDataFile=data_ptr,
+        pConfigFile=cfg_ptr,
+        pHelpFile=help_ptr,
+        pDependentFiles=dep_ptr,
+        pMonitorName=monitor_ptr,
+        pDefaultDataType=dtype_ptr,
+    )
+    # Keep every buffer alive until the call completes.
+    buffers = [name_buf, env_buf, path_buf, data_buf, cfg_buf, help_buf,
+               dep_buf, monitor_buf, dtype_buf]
+    # Attach the storages to the struct so they live exactly as long as any
+    # pointer derived from it (prevents use-after-free across the FFI call).
+    info._kov_buffers = buffers
+    return ctypes.byref(info), buffers
+
+
+def cast_struct(pointer):
+    """Reinterpret a DRIVER_INFO_3W* (test/inspection helper)."""
+    return ctypes.cast(pointer, ctypes.POINTER(DRIVER_INFO_3W)).contents
+
+
+def _add_printer_driver_exw(driver_dir, info=None, library=None):
+    """Register via winspool.drv!AddPrinterDriverExW (level 3, silent flags).
+
+    `info` may be a plain dict (the engine's DRIVER_INFO_3 spec, translated
+    here into the ctypes struct) or a ready (pointer, buffers) pair.
+    `library` injectable for tests: an object exposing AddPrinterDriverExW.
+    Returns (ok, step, last_error) — never raises.
+    """
     try:
-        module.AddPrinterDriver(None, 3, driver_info)
-        return True, 'DRIVER'
+        if library is None:
+            library = ctypes.WinDLL('winspool.drv', use_last_error=True)
+        if info is None:
+            pointer, buffers = build_driver_info_3w(driver_dir)
+        elif isinstance(info, dict):
+            pointer, buffers = build_driver_info_3w(
+                driver_dir,
+                entry_name=info.get('Name', DRIVER_NAME),
+                data_file=os.path.basename(info.get('DataFile', 'KV804.GPD')),
+                config_file=os.path.basename(info.get('ConfigFile', 'UNIDRVUI.DLL')),
+                help_file=os.path.basename(info.get('HelpFile', 'UNIDRV.HLP')),
+                driver_path=os.path.basename(info.get('DriverPath', 'UNIDRV.DLL')),
+                dependent=info.get('DependentFiles') or list(DEPENDENT_FILES))
+        else:
+            pointer, buffers = info
+        try:
+            library.AddPrinterDriverExW.restype = ctypes.c_int  # BOOL
+        except AttributeError:
+            pass  # test fakes may expose plain methods without restype support
+        result = library.AddPrinterDriverExW(None, 3, pointer,
+                                             APD_COPY_ALL_FILES | APD_INSTALL_WARNED_DRIVER)
+        if result:
+            return True, 'DRIVER', 0
+        return False, 'ADD_DRIVER_FAILED', getattr(ctypes, 'get_last_error', lambda: 0)()
+    except AttributeError:
+        return False, 'ADD_DRIVER_API_MISSING', 0
     except Exception:
-        return False, 'ADD_DRIVER_FAILED'
+        return False, 'ADD_DRIVER_FAILED', getattr(ctypes, 'get_last_error', lambda: 0)()
+
+
+def add_driver_via_api(driver_dir, win32print_module=None, info=None):
+    """Register a driver through winspool AddPrinterDriverExW (v2.4).
+
+    NOTE: pywin32 has no win32print.AddPrinterDriver (real-Windows finding,
+    v2.3 test) — the call goes to AddPrinterDriverExW via ctypes instead.
+    `win32print_module` remains accepted for compatibility with earlier
+    injectable tests, but is never used to register the driver; when a test
+    needs to fake the API it passes `info` already built or patches
+    _add_printer_driver_exw. Returns (ok, step); raises nothing.
+    """
+    del win32print_module  # unused by design (v2.4): see _add_printer_driver_exw
+    ok, step, last_error = _add_printer_driver_exw(driver_dir, info=info)
+    if not ok and last_error:
+        # Diagnostic only: no raw error text ever reaches the customer UI.
+        return ok, f'{step}(winerror={last_error})'
+    return ok, step
 
 
 def detect_usb_port_for_device(probe=None):
@@ -630,7 +770,8 @@ def silent_install_steps(inf_path, port='USB001', run_powershell=None,
 
 def silent_install_api(source_dir=None, driver_dir=None, printers=None,
                        is_admin=None, win32print_module=None, copy_fn=None,
-                       add_driver=None, detect_port=None, add_queue=None):
+                       add_driver=None, detect_port=None, add_queue=None,
+                       winspool_library=None):
     """v2.3 primary install: Win32 Spooler API, zero popup, no pnputil/INF.
 
     Returns (installed: bool, reason_code: str, detail: str) with honest step
@@ -665,7 +806,7 @@ def silent_install_api(source_dir=None, driver_dir=None, printers=None,
     if add_driver is not None:
         ok, step = add_driver(driver_dir)
     else:
-        ok, step = add_driver_via_api(driver_dir, win32print_module=win32print_module)
+        ok, step, _ = _add_printer_driver_exw(driver_dir, library=winspool_library)
     if not ok:
         return False, step, (
             'Không đăng ký được driver KV804 vào Windows. Vui lòng thử lại '
@@ -708,7 +849,7 @@ def silent_install_api(source_dir=None, driver_dir=None, printers=None,
 def silent_install_device(target_device, source_dir=None, driver_dir=None,
                           printers=None, is_admin=None, win32print_module=None,
                           detect_port=None, add_queue=None, create_lan_port_fn=None,
-                          add_driver=None):
+                          add_driver=None, winspool_library=None):
     """Universal entry: install any catalog printer silently (USB or LAN 9100).
 
     target_device: the scanned device dict (device_id/display_name/connection/
@@ -744,8 +885,8 @@ def silent_install_device(target_device, source_dir=None, driver_dir=None,
     if add_driver is not None:
         ok, step = add_driver(driver_dir)
     else:
-        ok, step = add_driver_via_api(driver_dir, win32print_module=win32print_module,
-                                      info=info)
+        ok, step, _ = _add_printer_driver_exw(driver_dir, info=info,
+                                              library=winspool_library)
     if not ok:
         return False, step, (
             'Không đăng ký được driver vào Windows. Vui lòng thử lại '
