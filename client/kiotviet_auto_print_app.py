@@ -25,7 +25,7 @@ from printer_support.receipt_fix import (
 )
 from printer_support import client_driver_install, silent_driver_install
 
-APP_VERSION = "2.1.0"
+APP_VERSION = "2.3.0"
 
 # Windows printing & spooler API imports
 try:
@@ -338,11 +338,12 @@ class KiotVietAutoPrintApp:
             else:
                 self._set_step(1, SYMBOL_FAIL, "Không tìm thấy máy in hóa đơn/tem nào. "
                                                "Vui lòng kiểm tra nguồn máy in và cắm lại dây USB.")
-            # Bước 3: cài driver chuẩn & kiểm tra cổng USB/LAN (chạy ngầm 100%)
+            # Bước 3: cài driver chuẩn & kiểm tra cổng USB/LAN (chạy ngầm 100%,
+            # v2.3 universal engine: KV804/POS-80/Xprinter/LAN 9100, không pnputil)
             self._set_step(2, SYMBOL_RUN, "Đang cài driver tự động (chạy ngầm)...")
-            installed, reason, detail = silent_driver_install.silent_install(
-                printers=list_windows_printers())
-            if not installed and reason == 'PAYLOAD_MISSING':
+            installed, reason, detail = silent_driver_install.silent_install_device(
+                target, printers=list_windows_printers())
+            if not installed and reason in ('PAYLOAD_MISSING', 'WIN32_UNAVAILABLE'):
                 # Fallback: backend download + legacy elevation path (vẫn ẩn).
                 installed, reason, detail = client_driver_install.install_kv804_driver(
                     backend_base_url=self.backend.base,
