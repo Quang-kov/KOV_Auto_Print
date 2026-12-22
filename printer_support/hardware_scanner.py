@@ -399,12 +399,153 @@ def scan_barcode_scanners(pnp_probe=None, process_probe=None):
     return devices
 
 
+def _get_running_processes(process_probe=None):
+    """Best-effort list of running Windows process image names (never raises)."""
+    if process_probe is not None:
+        return list(process_probe() or [])
+    try:
+        import subprocess
+        cf = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+        done = subprocess.run(
+            ['tasklist', '/FO', 'CSV', '/NH'],
+            capture_output=True, timeout=6, creationflags=cf)
+        procs = []
+        for line in done.stdout.decode('utf-8', 'ignore').splitlines():
+            parts = line.strip().split('","')
+            if parts:
+                procs.append(parts[0].strip('"'))
+        return procs
+    except Exception:
+        return []
+
+
+def _get_local_ipv4(ip_probe=None):
+    """Primary local LAN IPv4 address of this cashier PC (fast, no traffic)."""
+    if ip_probe is not None:
+        return ip_probe()
+    import socket
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock.connect(('8.8.8.8', 80))
+        return sock.getsockname()[0]
+    except Exception:
+        return None
+    finally:
+        sock.close()
+
+
+def scan_customer_displays(monitor_probe=None, com_probe=None):
+    """Detect secondary LCD VietQR displays and VFD 2x20 COM pole displays."""
+    from .customer_display import COMMON_SERIAL_CHIPS
+    devices = []
+    # 1. Secondary LCD / VietQR monitor count
+    monitor_count = 1
+    try:
+        if monitor_probe is not None:
+            monitor_count = int(monitor_probe() or 1)
+        else:
+            import ctypes
+            monitor_count = int(ctypes.windll.user32.GetSystemMetrics(80))  # SM_CMONITORS
+    except Exception:
+        monitor_count = 1
+    if monitor_count >= 2:
+        dev = make_device(
+            'display', 'lcd_secondary_qr',
+            f'Màn hình phụ khách hàng LCD / QR ({monitor_count} màn hình)',
+            'customer_display', 'OTHER', port=None, driver_installed=True)
+        dev['status_text'] = 'Đã nhận diện màn hình phụ — dùng Windows+P chọn Extend để hiện mã VietQR'
+        devices.append(dev)
+
+    # 2. VFD 2x20 COM pole display (Prolific PL2303 / CH340 / FTDI / CP210x)
+    com_items = []
+    try:
+        if com_probe is not None:
+            com_items = list(com_probe() or [])
+        else:
+            import serial.tools.list_ports as list_ports
+            com_items = [{'device': str(p.device), 'description': str(getattr(p, 'description', '') or '')}
+                         for p in list_ports.comports()]
+    except Exception:
+        com_items = []
+    for item in com_items:
+        port_name = str(item.get('device') or '').strip()
+        desc = str(item.get('description') or '')
+        upper = desc.upper()
+        matched_chip = next((chip for chip in COMMON_SERIAL_CHIPS
+                             if chip in upper or (chip == 'CP210X' and 'CP210' in upper)), None)
+        if matched_chip or 'VFD' in upper or 'DISPLAY' in upper or 'PROLIFIC' in upper:
+            dev = make_device(
+                'display', f'vfd_{port_name.lower()}',
+                f'Màn hình hiển thị VFD ({port_name})',
+                'customer_display', 'COM', port=port_name or None, driver_installed=True)
+            dev['status_text'] = f'Cổng {port_name} ({matched_chip or "Serial"}) — sẵn sàng hiển thị 2 dòng không dấu'
+            devices.append(dev)
+    return devices
+
+
+def scan_soundbox_kv66(ip_probe=None, process_probe=None):
+    """Inspect cashier PC network/browser readiness for KiotViet Soundbox KV66 (QR)."""
+    pc_ip = _get_local_ipv4(ip_probe=ip_probe)
+    if not pc_ip:
+        return []
+    procs = {p.lower() for p in _get_running_processes(process_probe=process_probe)}
+    chrome_running = 'chrome.exe' in procs
+    dev = make_device(
+        'soundbox', 'kv66_lan_env',
+        f'Môi trường Loa QR KV66 (Wi-Fi/LAN {pc_ip})',
+        'soundbox_kv66', 'LAN', port=pc_ip, driver_installed=True)
+    dev['status_text'] = (
+        f'IP máy thu ngân: {pc_ip} — Google Chrome đang chạy (sẵn sàng ghép loa KV66)'
+        if chrome_running else
+        f'IP máy thu ngân: {pc_ip} — Khuyến nghị mở KiotViet trên Google Chrome để kết nối loa KV66'
+    )
+    return [dev]
+
+
+def scan_time_attendance(ip_probe=None, tcp_probe=None, process_probe=None):
+    """Detect ZKTeco / Ronald Jack / KPOS time attendance devices (TCP 4370) & KiotViet_Ketnoi.exe."""
+    from .time_attendance import DEFAULT_ZK_PORT, probe_time_attendance_tcp
+    devices = []
+    procs = {p.lower() for p in _get_running_processes(process_probe=process_probe)}
+    ketnoi_running = any('kiotviet_ketnoi' in p or 'ketnoi' in p for p in procs)
+    pc_ip = _get_local_ipv4(ip_probe=ip_probe)
+    candidates = []
+    if pc_ip and '.' in pc_ip:
+        prefix = pc_ip.rsplit('.', 1)[0]
+        candidates.append(f'{prefix}.201')
+    if '192.168.1.201' not in candidates:
+        candidates.append('192.168.1.201')
+
+    for ip in candidates:
+        try:
+            if tcp_probe is not None:
+                res = tcp_probe(ip, DEFAULT_ZK_PORT)
+            else:
+                res = probe_time_attendance_tcp(ip, port=DEFAULT_ZK_PORT, timeout_sec=0.5)
+        except Exception:
+            res = {'reachable': False}
+        if res and res.get('reachable'):
+            dev = make_device(
+                'attendance', f'zk_{ip.replace(".", "_")}',
+                f'Máy chấm công LAN ({ip}:4370)',
+                'time_attendance', 'LAN', port=ip, driver_installed=ketnoi_running)
+            dev['status_text'] = (
+                'Kết nối cổng 4370 OK — KiotViet_Ketnoi.exe đang chạy'
+                if ketnoi_running else
+                'Kết nối cổng 4370 OK — CẢNH BÁO: chưa mở ứng dụng KiotViet_Ketnoi.exe'
+            )
+            devices.append(dev)
+    return devices
+
+
 def scan_all():
     """Full scan. Never raises; bad probes simply return nothing."""
     devices = []
     seen = set()
     for device in (scan_usb_pnp() + scan_windows_printers() + scan_lan()
-                   + scan_com_ports() + scan_barcode_scanners()):
+                   + scan_com_ports() + scan_barcode_scanners()
+                   + scan_customer_displays() + scan_time_attendance()
+                   + scan_soundbox_kv66()):
         if device['device_id'] in seen:
             continue
         seen.add(device['device_id'])

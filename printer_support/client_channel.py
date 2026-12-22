@@ -103,6 +103,7 @@ class ClientChannel:
                     'display_name': text_value(str(item.get('display_name', '')), 120),
                     'category': item.get('category') if item.get('category') in {
                         'thermal_receipt', 'label_barcode', 'barcode_scanner',
+                        'customer_display', 'soundbox_kv66', 'time_attendance',
                         'office_a4', 'virtual', 'unknown'} else 'unknown',
                     'connection': item.get('connection') if item.get('connection') in {
                         'USB', 'LAN', 'COM', 'WSD', 'OTHER'} else 'OTHER',

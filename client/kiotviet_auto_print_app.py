@@ -26,7 +26,7 @@ from printer_support.receipt_fix import (
 )
 from printer_support import client_driver_install, silent_driver_install
 
-APP_VERSION = "2.9.0"
+APP_VERSION = "3.0.0"
 
 # Windows printing & spooler API imports
 try:
@@ -483,16 +483,16 @@ class KiotVietAutoPrintApp:
     def render_device_list(self, devices):
         for child in self.devices_frame.winfo_children():
             child.destroy()
-        thermal, scanners, others = [], [], []
+        thermal, peripherals, others = [], [], []
         for d in devices or []:
             cat = d.get("category")
             if cat in ("thermal_receipt", "label_barcode"):
                 thermal.append(d)
-            elif cat == "barcode_scanner":
-                scanners.append(d)
+            elif cat in ("barcode_scanner", "customer_display", "time_attendance", "soundbox_kv66"):
+                peripherals.append(d)
             else:
                 others.append(d)
-        if not thermal and not scanners and not others:
+        if not thermal and not peripherals and not others:
             tk.Label(self.devices_frame, text="Chưa quét được thiết bị nào.",
                      font=("Segoe UI", 9), bg="white", fg="#777777").pack(anchor="w", pady=2)
             return
@@ -509,10 +509,10 @@ class KiotVietAutoPrintApp:
         else:
             tk.Label(self.devices_frame, text="• Không thấy máy in hóa đơn/tem nào cắm vào máy.",
                      font=("Segoe UI", 9), bg="white", fg="#D9381E").pack(anchor="w")
-        if scanners:
-            tk.Label(self.devices_frame, text="🔍 Máy quét mã vạch:",
+        if peripherals:
+            tk.Label(self.devices_frame, text="🔌 Thiết bị ngoại vi quầy (Quét mã / QR / Chấm công):",
                      font=("Segoe UI", 9, "bold"), bg="white", fg="#0070BA").pack(anchor="w", pady=(6, 0))
-            for d in scanners[:4]:
+            for d in peripherals[:6]:
                 st = d.get("status_text", "")
                 color = "#D9381E" if "CẢNH BÁO" in st else "#28A745"
                 tk.Label(self.devices_frame, text=f"• {d['display_name']} — {st}",
