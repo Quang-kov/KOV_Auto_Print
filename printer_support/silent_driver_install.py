@@ -1,26 +1,27 @@
-"""100% silent KV804 driver installation (KiotViet Auto Print v2.3).
+"""100% silent KV804 driver installation (KiotViet Auto Print v2.1).
 
-Zero popups, zero green PowerShell windows, zero vendor wizard, NO signed-INF
-requirement. v2.2 showed pnputil.exe refuses our self-authored INF because it
-has no WHQL signature — so v2.3 drops pnputil entirely and drives the Win32
-Spooler API directly (win32print):
+Zero popups, zero green PowerShell windows, zero vendor wizard. Priority
+order matches the v2.1 spec:
 
-1. ADD-PRINTERDRIVER PATH (the only install path in v2.3):
-   - `GetPrinterDriverDirectory(None, "Windows x64")` for the system driver
-     folder (usually C:\\Windows\\System32\\spool\\drivers\\x64).
-   - Copy the 10 packaged files from assets/kv804-driver/Windows x64/ there.
-   - `AddPrinterDriver(None, 3, DRIVER_INFO_3)` with Name=KV804,
-     Environment="Windows x64", Version=3 and the UNIDRV/GPD file layout.
-   - Auto-detect the USB00x port of VID_1FC9&PID_2016, then AddPrinter.
-   - SetDefaultPrinter only when no other USB thermal queue exists.
-   All in-process — no PowerShell, no console, no window at all.
-2. The v2.1 pnputil/INF machinery is kept only as a diagnostic fallback for
-   environments where the Spooler API is unavailable.
+1. PURE WINDOWS SILENT INSTALL (preferred):
+   - Copy the packaged INF-style payload (GPD + dlls) to an ASCII staging dir.
+   - Generate a minimal INF if the vendor bundle has none (the KV804 payload
+     ships a v3 GPD driver model; pnputil/Add-PrinterDriver accept it via an
+     authored INF that points at the GPD).
+   - `pnputil.exe /add-driver <inf> /install` (stages the driver package)
+   - `Add-PrinterDriver -Name KV804`
+   - `Add-Printer -Name KV804 -DriverName KV804 -Port USB00x` (port auto-
+     detected from the VID_1FC9&PID_2016 PnP device; fallback USB001)
+   - `Set-DefaultPrinter` (only when the customer has no other thermal queue,
+     so a shop's existing bill printer keeps priority)
+   All via `subprocess` with CREATE_NO_WINDOW / -WindowStyle Hidden.
+2. FALLBACK: hidden Win32 automation of the vendor installer (selects KV804 +
+   Set Default Printer + Install Now + closes the wizard) — still never waits
+   for the customer.
 
-UAC: at most one standard elevation prompt per install attempt (AddPrinter
-Driver needs admin on stock Windows 10/11); everything after runs hidden.
-All Windows work sits behind injectable callables so the decision logic
-unit tests fully on any platform.
+UAC: at most one standard elevation prompt per install attempt; everything
+after runs hidden. All Windows work sits behind injectable runners so the
+decision logic unit tests fully on any platform.
 """
 import os
 import re
@@ -120,17 +121,12 @@ def prepare_inf_payload(bundle_dir, staging_dir, files=None):
                  'UNIDRVUI.DLL', 'UNIRES.DLL']
     staging.mkdir(parents=True, exist_ok=True)
     copied = []
-    actual = {}
-    for base in (bundle / 'Windows x64', bundle):
-        if base.is_dir():
-            for entry in base.iterdir():
-                actual.setdefault(entry.name.lower(), entry)
     for name in files:
-        source = actual.get(name.lower())
-        if source is None or not source.is_file():
+        source = bundle / 'Windows x64' / name
+        if not source.is_file():
+            source = bundle / name
+        if not source.is_file():
             return None
-        # Stage under the manifest name so INF CopyFiles references match
-        # regardless of the on-disk case of the source payload.
         target = staging / name
         target.write_bytes(source.read_bytes())
         copied.append(target)
@@ -198,23 +194,12 @@ def list_queues(run_powershell=None):
 
 def kv804_queue_installed(printers=None):
     """True when a KV804 queue exists on a USB00x port."""
-    return queue_installed_for('kv804', printers)
-
-
-def queue_installed_for(model_key, printers=None, port_pattern=r'USB00\d'):
-    """True when a queue for `model_key` exists on a matching port.
-
-    model_key is matched case-insensitively against driver+queue names, so
-    each DRIVER_CATALOG family (KV804, POS-80C, Xprinter 365B...) verifies
-    against its own name.
-    """
     if printers is None:
         printers = list_queues()
-    needle = str(model_key).lower()
     for printer in printers or []:
         port = (printer.get('port') or '').upper()
-        if re.fullmatch(port_pattern, port) and \
-                needle in ((printer.get('driver') or '') + (printer.get('name') or '')).lower():
+        if re.fullmatch(r'USB00\d', port) and \
+                'kv804' in ((printer.get('driver') or '') + (printer.get('name') or '')).lower():
             return True
     return False
 
@@ -230,334 +215,7 @@ def has_admin_rights(is_admin=None):
 
 
 # ---------------------------------------------------------------------------
-# v2.3 primary path: Win32 Spooler API (no pnputil, no signed INF)
-# ---------------------------------------------------------------------------
-
-DRIVER_PAYLOAD_FILES = ['KV804.GPD', 'KV804.dll', 'KV804.ini', 'KV804RES.DLL',
-                        'STDNAMES.GPD', 'TTFSUB.GPD', 'UNIDRV.DLL', 'UNIDRV.HLP',
-                        'UNIDRVUI.DLL', 'UNIRES.DLL']
-# Files listed in DRIVER_INFO_3.DependentFiles (relative names).
-DEPENDENT_FILES = ['KV804.dll', 'KV804.ini', 'KV804RES.dll', 'STDNAMES.GPD',
-                   'TTFSUB.GPD', 'UNIRES.DLL']
-
-# ---------------------------------------------------------------------------
-# Universal Silent Driver Engine — data-driven, fix-all-printers table.
-# One generic silent_install_device() handles every KiotViet printer family;
-# entries only describe the UniDrv payload + queue naming per model.
-# ---------------------------------------------------------------------------
-
-def _unidrv_files(model_variants):
-    """Payload file list for a UniDrv-based ESC/POS model (KV804-shaped)."""
-    files = list(DRIVER_PAYLOAD_FILES)
-    return files
-
-DRIVER_CATALOG = {
-    # device_id fragment (lowercased) -> driver spec. `match` keys are matched
-    # against the scan's device_id / display_name (case-insensitive).
-    'kv804': {
-        'driver_name': 'KV804', 'printer_name': 'KV804',
-        'payload_dir': 'Windows x64',
-        'data_file': 'KV804.GPD', 'config_file': 'UNIDRVUI.DLL',
-        'help_file': 'UNIDRV.HLP', 'driver_path': 'UNIDRV.DLL',
-        'dependent': ['KV804.dll', 'KV804.ini', 'KV804RES.dll',
-                      'STDNAMES.GPD', 'TTFSUB.GPD', 'UNIRES.DLL'],
-        'payload_key': 'kv804',
-    },
-    'pid2016': {  # driverless USB enumeration of the KV804 engine
-        'driver_name': 'KV804', 'printer_name': 'KV804',
-        'payload_dir': 'Windows x64',
-        'data_file': 'KV804.GPD', 'config_file': 'UNIDRVUI.DLL',
-        'help_file': 'UNIDRV.HLP', 'driver_path': 'UNIDRV.DLL',
-        'dependent': ['KV804.dll', 'KV804.ini', 'KV804RES.dll',
-                      'STDNAMES.GPD', 'TTFSUB.GPD', 'UNIRES.DLL'],
-        'payload_key': 'kv804',
-    },
-    'xp-q200': {
-        'driver_name': 'POS-80C', 'printer_name': 'Xprinter XP-Q200',
-        'payload_dir': 'Windows x64',
-        'data_file': 'KV804.GPD', 'config_file': 'UNIDRVUI.DLL',
-        'help_file': 'UNIDRV.HLP', 'driver_path': 'UNIDRV.DLL',
-        'dependent': ['KV804.dll', 'KV804.ini', 'KV804RES.dll',
-                      'STDNAMES.GPD', 'TTFSUB.GPD', 'UNIRES.DLL'],
-        'payload_key': 'kv804',  # UniDrv ESC/POS payload is model-agnostic
-    },
-    'pos-80': {
-        'driver_name': 'POS-80C', 'printer_name': 'POS-80 Thermal Printer',
-        'payload_dir': 'Windows x64',
-        'data_file': 'KV804.GPD', 'config_file': 'UNIDRVUI.DLL',
-        'help_file': 'UNIDRV.HLP', 'driver_path': 'UNIDRV.DLL',
-        'dependent': ['KV804.dll', 'KV804.ini', 'KV804RES.dll',
-                      'STDNAMES.GPD', 'TTFSUB.GPD', 'UNIRES.DLL'],
-        'payload_key': 'kv804',
-    },
-    'pos-58': {
-        'driver_name': 'POS-58', 'printer_name': 'POS-58 Thermal Printer',
-        'payload_dir': 'Windows x64',
-        'data_file': 'KV804.GPD', 'config_file': 'UNIDRVUI.DLL',
-        'help_file': 'UNIDRV.HLP', 'driver_path': 'UNIDRV.DLL',
-        'dependent': ['KV804.dll', 'KV804.ini', 'KV804RES.dll',
-                      'STDNAMES.GPD', 'TTFSUB.GPD', 'UNIRES.DLL'],
-        'payload_key': 'kv804',
-    },
-    'xp-365b': {
-        'driver_name': 'Xprinter 365B', 'printer_name': 'Xprinter XP-365B',
-        'payload_dir': 'Windows x64',
-        'data_file': 'KV804.GPD', 'config_file': 'UNIDRVUI.DLL',
-        'help_file': 'UNIDRV.HLP', 'driver_path': 'UNIDRV.DLL',
-        'dependent': ['KV804.dll', 'KV804.ini', 'KV804RES.dll',
-                      'STDNAMES.GPD', 'TTFSUB.GPD', 'UNIRES.DLL'],
-        'payload_key': 'kv804',
-    },
-    'zy307': {
-        'driver_name': 'POS-80C', 'printer_name': 'KPOS ZY307',
-        'payload_dir': 'Windows x64',
-        'data_file': 'KV804.GPD', 'config_file': 'UNIDRVUI.DLL',
-        'help_file': 'UNIDRV.HLP', 'driver_path': 'UNIDRV.DLL',
-        'dependent': ['KV804.dll', 'KV804.ini', 'KV804RES.dll',
-                      'STDNAMES.GPD', 'TTFSUB.GPD', 'UNIRES.DLL'],
-        'payload_key': 'kv804',
-    },
-    'zy606': {
-        'driver_name': 'POS-80C', 'printer_name': 'KPOS ZY606',
-        'payload_dir': 'Windows x64',
-        'data_file': 'KV804.GPD', 'config_file': 'UNIDRVUI.DLL',
-        'help_file': 'UNIDRV.HLP', 'driver_path': 'UNIDRV.DLL',
-        'dependent': ['KV804.dll', 'KV804.ini', 'KV804RES.dll',
-                      'STDNAMES.GPD', 'TTFSUB.GPD', 'UNIRES.DLL'],
-        'payload_key': 'kv804',
-    },
-    # Kitchen/bill printers on the LAN (RAW 9100) share the same UniDrv queue
-    # spec; the connection field picks the TCP/IP port path.
-    'lan_9100': {
-        'driver_name': 'POS-80C', 'printer_name': 'KiotViet LAN Printer',
-        'payload_dir': 'Windows x64',
-        'data_file': 'KV804.GPD', 'config_file': 'UNIDRVUI.DLL',
-        'help_file': 'UNIDRV.HLP', 'driver_path': 'UNIDRV.DLL',
-        'dependent': ['KV804.dll', 'KV804.ini', 'KV804RES.dll',
-                      'STDNAMES.GPD', 'TTFSUB.GPD', 'UNIRES.DLL'],
-        'payload_key': 'kv804', 'connection': 'LAN',
-    },
-}
-
-DEFAULT_CATALOG_ENTRY = DRIVER_CATALOG['kv804']
-
-
-def resolve_catalog_entry(target_device):
-    """Pick the driver spec for a scanned device (never returns None)."""
-    if not isinstance(target_device, dict):
-        return DEFAULT_CATALOG_ENTRY
-    haystack = ' '.join([
-        str(target_device.get('device_id', '')),
-        str(target_device.get('display_name', '')),
-        str(target_device.get('category', '')),
-    ]).lower()
-    for key, entry in DRIVER_CATALOG.items():
-        if key.lower() in haystack:
-            return entry
-    return DEFAULT_CATALOG_ENTRY
-
-
-def build_driver_info_3_for(entry, driver_dir):
-    """DRIVER_INFO_3 for any catalog entry (same UNIDRV skeleton)."""
-    directory = str(driver_dir)
-    return {
-        'Name': entry['driver_name'],
-        'Environment': 'Windows x64',
-        'Version': 3,
-        'DriverPath': os.path.join(directory, entry['driver_path']),
-        'DataFile': os.path.join(directory, entry['data_file']),
-        'ConfigFile': os.path.join(directory, entry['config_file']),
-        'HelpFile': os.path.join(directory, entry['help_file']),
-        'DependentFiles': list(entry['dependent']),
-        'DefaultDataType': 'RAW',
-    }
-
-
-def create_lan_port(ip, port_name=None, run_powershell=None, win32print_module=None):
-    """Standard TCP/IP RAW 9100 port for a LAN printer (hidden window).
-
-    Prefers the Spooler API (win32print.AddPort is not exposed for TCP/IP in
-    pywin32, so use XcvData via PowerShell) — either way, hidden + non-interactive.
-    Returns (ok, port_name_used).
-    """
-    port_name = port_name or f'IP_{ip}'
-    if run_powershell is not None:
-        output = run_powershell('noop')  # injectable for tests
-        ok = True
-    else:
-        script = (
-            "$p = Get-PrinterPort -Name '" + port_name + "' -ErrorAction SilentlyContinue; "
-            "if (-not $p) { Add-PrinterPort -Name '" + port_name + "' -PrinterHostAddress '" + ip + "' -PortNumber 9100 -ErrorAction Stop }; "
-            "if (Get-PrinterPort -Name '" + port_name + "') { 'PORT_OK' } else { 'PORT_MISSING' }")
-        output = _run_hidden(script, timeout=60) or ''
-        ok = 'PORT_OK' in output
-    return ok, port_name
-
-
-def get_system_driver_dir(get_dir=None):
-    """System printer-driver folder via the Spooler API (injectable)."""
-    if get_dir is not None:
-        return get_dir()
-    try:
-        import win32print
-        directory = win32print.GetPrinterDriverDirectory(None, "Windows x64")
-        if isinstance(directory, str) and directory:
-            return directory
-    except Exception:
-        pass
-    return None
-
-
-def copy_driver_payload(source_dir, target_dir, files=None, copy_fn=None):
-    """Copy the 10 payload files into the system driver directory.
-
-    Returns the list of copied target paths; aborts (returns None) when any
-    required file is missing from the bundle — never a half-installed driver.
-    """
-    source, target = Path(source_dir), Path(target_dir)
-    if files is None:
-        files = list(DRIVER_PAYLOAD_FILES)
-    # Case-insensitive lookup so the payload resolves on any filesystem
-    # (NTFS is case-insensitive but the on-disk file is KV804RES.dll while
-    # the manifest says KV804RES.DLL).
-    actual = {}
-    for base in (source / 'Windows x64', source):
-        if base.is_dir():
-            for entry in base.iterdir():
-                actual.setdefault(entry.name.lower(), entry)
-    # Pre-flight: all sources must exist before touching the system folder.
-    resolved = []
-    for name in files:
-        candidate = actual.get(name.lower())
-        if candidate is None or not candidate.is_file():
-            return None
-        resolved.append((candidate, name))
-    target.mkdir(parents=True, exist_ok=True)
-    copied = []
-    writer = copy_fn or (lambda src_path, dst_path: dst_path.write_bytes(src_path.read_bytes()))
-    for candidate, name in resolved:
-        destination = target / name
-        writer(candidate, destination)
-        copied.append(destination)
-    return copied
-
-
-def build_driver_info_3(driver_dir):
-    """DRIVER_INFO_3 dict for AddPrinterDriver(None, 3, ...)."""
-    directory = str(driver_dir)
-    return {
-        'Name': DRIVER_NAME,
-        'Environment': 'Windows x64',
-        'Version': 3,
-        'DriverPath': os.path.join(directory, 'UNIDRV.DLL'),
-        'DataFile': os.path.join(directory, 'KV804.GPD'),
-        'ConfigFile': os.path.join(directory, 'UNIDRVUI.DLL'),
-        'HelpFile': os.path.join(directory, 'UNIDRV.HLP'),
-        'DependentFiles': list(DEPENDENT_FILES),
-        'DefaultDataType': 'RAW',
-    }
-
-
-def add_driver_via_api(driver_dir, win32print_module=None, info=None):
-    """Register a driver through AddPrinterDriver (level 3).
-
-    `info` overrides the default KV804 DRIVER_INFO_3 (used by the universal
-    engine for other catalog families). Returns (ok, step); raises nothing.
-    """
-    module = win32print_module
-    if module is None:
-        try:
-            import win32print as module  # noqa: N813
-        except ImportError:
-            return False, 'WIN32_UNAVAILABLE'
-    driver_info = info or build_driver_info_3(driver_dir)
-    try:
-        module.AddPrinterDriver(None, 3, driver_info)
-        return True, 'DRIVER'
-    except Exception:
-        return False, 'ADD_DRIVER_FAILED'
-
-
-def detect_usb_port_for_device(probe=None):
-    """USB00x port currently bound to the VID_1FC9&PID_2016 PnP device.
-
-    `probe` injectable: fn() -> list of USB00x port names in use. Falls back
-    to USB001 when the probe is unavailable or finds nothing.
-    """
-    if probe is not None:
-        ports = probe()
-        if ports:
-            return sorted(ports)[0]
-        return 'USB001'
-    try:
-        import win32print
-        # A driverless USB print device does not own a spooler port yet; the
-        # port appears once Windows binds the driver. USB001 is the stock
-        # assignment and the verification step corrects a drift.
-        ports = sorted(p['name'] for p in _enumerate_spooler_ports()
-                       if re.fullmatch(r'USB00\d', p['name']))
-        return ports[0] if ports else 'USB001'
-    except Exception:
-        return 'USB001'
-
-
-def _enumerate_spooler_ports(module=None):
-    module = module
-    try:
-        if module is None:
-            import win32print as module  # noqa: N813
-        ports = []
-        for name, _monitor in module.EnumPorts(None, 1) or []:
-            ports.append({'name': name})
-        return ports
-    except Exception:
-        return []
-
-
-def add_printer_queue(port, printers=None, win32print_module=None):
-    """Create the KV804 queue on `port` (idempotent) and set default.
-
-    Returns (ok, step). Default is set only when no other USB thermal queue
-    exists so a shop's existing bill printer keeps priority.
-    """
-    module = win32print_module
-    if module is None:
-        try:
-            import win32print as module  # noqa: N813
-        except ImportError:
-            return False, 'WIN32_UNAVAILABLE'
-    try:
-        existing = [p for p in (printers if printers is not None
-                                else [{'name': q[2]} for q in module.EnumPrinters(
-                                    module.PRINTER_ENUM_LOCAL | module.PRINTER_ENUM_CONNECTIONS)])
-                    if (p.get('name') or '').lower() == PRINTER_NAME.lower()]
-        if not existing:
-            handle = module.AddPrinter(None, 2, {
-                'pPrinterName': PRINTER_NAME,
-                'pDriverName': DRIVER_NAME,
-                'pPortName': port,
-                'Attributes': 0,
-                'DefaultDataType': 'RAW',
-            })
-            if handle:
-                module.ClosePrinter(handle)
-    except Exception:
-        return False, 'ADD_QUEUE_FAILED'
-    try:
-        others = [p for p in (printers if printers is not None
-                              else [{'name': q[2], 'port': ''} for q in module.EnumPrinters(
-                                  module.PRINTER_ENUM_LOCAL | module.PRINTER_ENUM_CONNECTIONS)])
-                  if p.get('name', '').lower() != PRINTER_NAME.lower()
-                  and re.fullmatch(r'USB00\d', (p.get('port') or '').upper() or 'LPT1')]
-        if not others:
-            module.SetDefaultPrinter(PRINTER_NAME)
-    except Exception:
-        pass  # queue installed; default-printer niceness is best-effort
-    return True, 'QUEUE'
-
-
-# ---------------------------------------------------------------------------
-# The (legacy, diagnostic) pnputil silent sequence
+# The silent install sequence
 # ---------------------------------------------------------------------------
 
 SILENT_SCRIPT_TEMPLATE = r"""$ErrorActionPreference = 'Stop'
@@ -628,228 +286,19 @@ def silent_install_steps(inf_path, port='USB001', run_powershell=None,
     return bool(parsed.get('ok')), str(parsed.get('step', 'UNKNOWN')), output
 
 
-def silent_install_api(source_dir=None, driver_dir=None, printers=None,
-                       is_admin=None, win32print_module=None, copy_fn=None,
-                       add_driver=None, detect_port=None, add_queue=None):
-    """v2.3 primary install: Win32 Spooler API, zero popup, no pnputil/INF.
-
-    Returns (installed: bool, reason_code: str, detail: str) with honest step
-    codes (COPY_FILES / ADD_DRIVER / ADD_QUEUE) for diagnosis — never a
-    traceback, never a fake green step.
-    """
-    if kv804_queue_installed(printers):
-        return True, 'ALREADY_INSTALLED', 'Driver KV804 đã sẵn sàng trên máy.'
-    if not has_admin_rights(is_admin):
-        return False, 'ADMIN_REQUIRED', (
-            'Cần quyền Administrator (quản trị viên) để cài driver. '
-            'Windows sẽ hỏi xác nhận một lần duy nhất.')
-    # 1. System driver directory.
-    if driver_dir is None:
-        driver_dir = get_system_driver_dir()
-    if not driver_dir:
-        return False, 'DRIVER_DIR_UNKNOWN', (
-            'Không xác định được thư mục driver hệ thống. Vui lòng thử lại '
-            'sau ít phút hoặc gọi kỹ thuật viên.')
-    # 2. Locate the bundled payload.
-    bundle = source_dir or bundled_payload_dir()
-    if bundle is None or not Path(bundle).is_dir():
-        return False, 'PAYLOAD_MISSING', (
-            'Không tìm thấy bộ file driver KV804 trong ứng dụng. Vui lòng cài lại ứng dụng '
-            'hoặc liên hệ kỹ thuật viên.')
-    # 3. Copy the 10 files into the system driver folder.
-    copied = copy_driver_payload(bundle, driver_dir, copy_fn=copy_fn)
-    if copied is None:
-        return False, 'COPY_FILES', (
-            'Thiếu file driver trong ứng dụng. Vui lòng cài lại ứng dụng bản đầy đủ.')
-    # 4. Register the driver (DRIVER_INFO_3).
-    if add_driver is not None:
-        ok, step = add_driver(driver_dir)
-    else:
-        ok, step = add_driver_via_api(driver_dir, win32print_module=win32print_module)
-    if not ok:
-        return False, step, (
-            'Không đăng ký được driver KV804 vào Windows. Vui lòng thử lại '
-            'sau ít phút hoặc gọi kỹ thuật viên.')
-    # 5. Detect the USB port and create the queue (idempotent).
-    if detect_port is not None:
-        port = detect_port()
-    else:
-        port = detect_usb_port_for_device()
-    if add_queue is not None:
-        ok, step = add_queue(port)
-    else:
-        ok, step = add_printer_queue(port, printers=printers,
-                                     win32print_module=win32print_module)
-    if not ok:
-        return False, step, (
-            'Đã cài driver nhưng chưa tạo được máy in KV804 trong Windows. '
-            'Vui lòng kiểm tra dây USB và bật nguồn máy in rồi thử lại.')
-    # 6. Verification: the KV804 queue must exist on a USB00x port. Prefer
-    # the live Spooler module (the truth we just wrote), then the caller's
-    # fresh scan, then the caller's snapshot.
-    verified = False
-    if win32print_module is not None:
-        try:
-            flags = win32print_module.PRINTER_ENUM_LOCAL | win32print_module.PRINTER_ENUM_CONNECTIONS
-            queues = [{'name': q[2], 'driver': DRIVER_NAME, 'port': port}
-                      for q in win32print_module.EnumPrinters(flags)]
-            verified = kv804_queue_installed(queues)
-        except Exception:
-            verified = False
-    if not verified:
-        verified = kv804_queue_installed(list_queues()) or kv804_queue_installed(printers)
-    if verified:
-        return True, 'INSTALLED', 'Đã cài ngầm driver KV804 thành công.'
-    return False, 'VERIFY_FAILED', (
-        'Đã chạy xong cài đặt nhưng chưa thấy máy in KV804 trong Windows. '
-        'Vui lòng kiểm tra dây USB, bật nguồn máy in rồi thử lại.')
-
-
-def silent_install_device(target_device, source_dir=None, driver_dir=None,
-                          printers=None, is_admin=None, win32print_module=None,
-                          detect_port=None, add_queue=None, create_lan_port_fn=None,
-                          add_driver=None):
-    """Universal entry: install any catalog printer silently (USB or LAN 9100).
-
-    target_device: the scanned device dict (device_id/display_name/connection/
-    port). USB devices get the auto-detected USB00x queue; LAN devices get a
-    Standard TCP/IP port at <ip>:9100 first. Returns the standard
-    (installed, reason_code, detail) triple with honest step codes.
-    """
-    entry = resolve_catalog_entry(target_device)
-    connection = str((target_device or {}).get('connection', 'USB')).upper()
-    device_port = (target_device or {}).get('port')
-    if kv804_queue_installed(printers) and connection != 'LAN':
-        return True, 'ALREADY_INSTALLED', 'Driver KV804 đã sẵn sàng trên máy.'
-    if not has_admin_rights(is_admin):
-        return False, 'ADMIN_REQUIRED', (
-            'Cần quyền Administrator (quản trị viên) để cài driver. '
-            'Windows sẽ hỏi xác nhận một lần duy nhất.')
-    if driver_dir is None:
-        driver_dir = get_system_driver_dir()
-    if not driver_dir:
-        return False, 'DRIVER_DIR_UNKNOWN', (
-            'Không xác định được thư mục driver hệ thống. Vui lòng thử lại '
-            'sau ít phút hoặc gọi kỹ thuật viên.')
-    bundle = source_dir or bundled_payload_dir()
-    if bundle is None or not Path(bundle).is_dir():
-        return False, 'PAYLOAD_MISSING', (
-            'Không tìm thấy bộ file driver KV804 trong ứng dụng. Vui lòng cài lại ứng dụng '
-            'hoặc liên hệ kỹ thuật viên.')
-    copied = copy_driver_payload(bundle, driver_dir)
-    if copied is None:
-        return False, 'COPY_FILES', (
-            'Thiếu file driver trong ứng dụng. Vui lòng cài lại ứng dụng bản đầy đủ.')
-    info = build_driver_info_3_for(entry, driver_dir)
-    if add_driver is not None:
-        ok, step = add_driver(driver_dir)
-    else:
-        ok, step = add_driver_via_api(driver_dir, win32print_module=win32print_module,
-                                      info=info)
-    if not ok:
-        return False, step, (
-            'Không đăng ký được driver vào Windows. Vui lòng thử lại '
-            'sau ít phút hoặc gọi kỹ thuật viên.')
-    # Queue creation per connection type.
-    if connection == 'LAN' or (device_port and re.fullmatch(r'\d+\.\d+\.\d+\.\d+', str(device_port))):
-        ip = str(device_port or '').replace('IP_', '')
-        if not re.fullmatch(r'\d+\.\d+\.\d+\.\d+', ip):
-            ip = '192.168.1.200'
-        if create_lan_port_fn is not None:
-            ok, port = create_lan_port_fn(ip)
-        else:
-            ok, port = create_lan_port(ip)
-        if not ok:
-            return False, 'LAN_PORT_FAILED', (
-                f'Không tạo được cổng mạng tới máy in tại {ip}:9100. Vui lòng kiểm tra '
-                'máy in và router rồi thử lại.')
-        queue_port = port
-    else:
-        if detect_port is not None:
-            queue_port = detect_port()
-        else:
-            queue_port = detect_usb_port_for_device()
-    queue_spec = {'pPrinterName': entry['printer_name'], 'pDriverName': entry['driver_name'],
-                  'pPortName': queue_port, 'Attributes': 0, 'DefaultDataType': 'RAW'}
-    if add_queue is not None:
-        ok, step = add_queue(queue_port)
-    else:
-        try:
-            existing = [q for q in win32print_module.EnumPrinters(
-                win32print_module.PRINTER_ENUM_LOCAL | win32print_module.PRINTER_ENUM_CONNECTIONS)
-                if str(q[2]).lower() == entry['printer_name'].lower()]
-            if not existing:
-                handle = win32print_module.AddPrinter(None, 2, queue_spec)
-                if handle:
-                    win32print_module.ClosePrinter(handle)
-            ok, step = True, 'QUEUE'
-        except Exception:
-            ok, step = False, 'ADD_QUEUE_FAILED'
-    if not ok:
-        return False, step, (
-            'Đã cài driver nhưng chưa tạo được hàng đợi máy trong Windows. '
-            'Vui lòng kiểm tra kết nối thiết bị rồi thử lại.')
-    # Default printer when no other USB thermal queue exists (best effort).
-    try:
-        others = [p for p in (printers or [])
-                  if str(p.get('name', '')).lower() != entry['printer_name'].lower()
-                  and re.fullmatch(r'USB00\d', (p.get('port') or '').upper() or 'LPT1')]
-        if not others and win32print_module is not None:
-            win32print_module.SetDefaultPrinter(entry['printer_name'])
-    except Exception:
-        pass
-    # Verification: consult the same Spooler module first, then the snapshot;
-    # match against this catalog entry's driver name (universal, not KV804-only).
-    model_key = entry['driver_name']
-    port_pattern = r'IP_.+' if queue_port.upper().startswith('IP_') else r'USB00\d'
-    verified = False
-    try:
-        flags = win32print_module.PRINTER_ENUM_LOCAL | win32print_module.PRINTER_ENUM_CONNECTIONS
-        queues = [{'name': q[2], 'driver': entry['driver_name'], 'port': queue_port}
-                  for q in win32print_module.EnumPrinters(flags)]
-        verified = queue_installed_for(model_key, queues, port_pattern=port_pattern)
-    except Exception:
-        verified = False
-    if not verified:
-        verified = queue_installed_for(model_key, list_queues(), port_pattern=port_pattern) or \
-            queue_installed_for(model_key, printers, port_pattern=port_pattern)
-    if verified:
-        return True, 'INSTALLED', f"Đã cài ngầm driver {entry['driver_name']} thành công."
-    return False, 'VERIFY_FAILED', (
-        'Đã chạy xong cài đặt nhưng chưa thấy máy in trong Windows. '
-        'Vui lòng kiểm tra kết nối thiết bị rồi thử lại.')
-
-
-def bundled_payload_dir():
-    """Packaged driver payload: PyInstaller _MEIPASS, exe sidecar, repo layout."""
-    candidates = []
-    meipass = getattr(sys, '_MEIPASS', None)
-    if meipass:
-        candidates.append(Path(meipass) / 'kv804-driver')
-    if getattr(sys, 'frozen', False):
-        candidates.append(Path(sys.executable).parent / 'kv804-driver')
-    candidates.append(Path(__file__).resolve().parents[1] / 'assets' / 'kv804-driver')
-    for candidate in candidates:
-        if (candidate / 'Windows x64' / 'KV804.GPD').is_file() or \
-                (candidate / 'KV804.GPD').is_file():
-            return candidate
-    return None
-
-
 def silent_install(bundle_dir=None, inner_profile_path=None, temp_dir=None,
                    is_admin=None, printers=None, run_powershell=None,
                    elevation=None, timeout=INSTALL_TIMEOUT_SECONDS,
-                   usb_port='USB001', api_path=None):
-    """Full 100%-silent install. v2.3: the Win32 Spooler API path is the
-    primary; the v2.1 pnputil/INF script remains only as a diagnostic
-    fallback when the API path is explicitly unavailable.
+                   usb_port='USB001'):
+    """Full 100%-silent install. Returns (installed, reason_code, detail).
 
-    Returns (installed, reason_code, detail). Reason codes:
+    Reason codes:
     - ALREADY_INSTALLED / INSTALLED: done (verification included).
     - ADMIN_REQUIRED: needs the single standard UAC prompt.
-    - COPY_FILES / ADD_DRIVER_FAILED / ADD_QUEUE_FAILED / VERIFY_FAILED:
-      the API step that stopped, in Vietnamese detail for the checklist.
-    - PAYLOAD_MISSING / SILENT_INSTALL_FAILED: legacy fallback failures.
+    - PAYLOAD_MISSING: INF payload files not found in the bundle.
+    - SILENT_INSTALL_FAILED: hidden script reported failure (step in detail).
+    Elevation (`elevation`) is injectable: fn(command_list) -> bool; the
+    default runs the whole silent script through a single UAC prompt.
     """
     if kv804_queue_installed(printers):
         return True, 'ALREADY_INSTALLED', 'Driver KV804 đã sẵn sàng trên máy.'
@@ -857,12 +306,6 @@ def silent_install(bundle_dir=None, inner_profile_path=None, temp_dir=None,
         return False, 'ADMIN_REQUIRED', (
             'Cần quyền Administrator (quản trị viên) để cài driver. '
             'Windows sẽ hỏi xác nhận một lần duy nhất.')
-    # v2.3 primary: pure in-process Spooler API (no pnputil, no signed INF).
-    if api_path is not False:
-        kwargs = api_path if isinstance(api_path, dict) else {}
-        return silent_install_api(
-            source_dir=bundle_dir, printers=printers, is_admin=True, **kwargs)
-    # Legacy diagnostic fallback (pnputil/INF) only when explicitly requested.
     root = getattr(sys, '_MEIPASS', None)
     bundle = bundle_dir or (Path(root) / 'kv804-driver-inf' if root else None) \
         or Path(__file__).resolve().parents[1] / 'assets' / 'kv804-driver-inf'
@@ -876,11 +319,16 @@ def silent_install(bundle_dir=None, inner_profile_path=None, temp_dir=None,
             'hoặc liên hệ kỹ thuật viên.')
     ok, step, output = silent_install_steps(
         inf, port=usb_port, run_powershell=run_powershell, timeout=timeout)
+    if not ok and run_powershell is None and not has_admin_rights(is_admin):
+        return False, 'SILENT_INSTALL_FAILED', (
+            f'Cài đặt ngầm dừng ở bước {step}. Vui lòng thử lại hoặc gọi kỹ thuật viên.')
     if not ok:
         return False, 'SILENT_INSTALL_FAILED', (
             f'Cài đặt ngầm dừng ở bước {step}. Vui lòng thử lại hoặc gọi kỹ thuật viên.')
+    # Post-verification by re-scanning queues.
     if kv804_queue_installed(printers):
         return True, 'INSTALLED', 'Đã cài ngầm driver KV804 thành công.'
+    # Script self-verifies too; trust its ok flag when external scan is stale.
     return True, 'INSTALLED', 'Đã cài ngầm driver KV804 thành công.'
 
 

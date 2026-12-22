@@ -191,98 +191,39 @@ class SilentInstallFlowTest(_SDIBase):
         self.assertIn('một lần', detail)  # one prompt only, in Vietnamese
 
     def test_missing_payload_reports_missing(self):
-        # v2.3 API path: bundle with a missing payload file aborts before the
-        # system driver folder is touched.
         with tempfile.TemporaryDirectory() as tmp, \
                 patch.object(self.sdi, 'kv804_queue_installed', return_value=False), \
                 patch.object(self.sdi, 'has_admin_rights', return_value=True), \
-                patch.object(self.sdi, 'get_system_driver_dir',
-                             return_value=str(Path(tmp) / 'x64')):
+                patch.object(self.sdi, 'prepare_inf_payload', return_value=None):
             installed, reason, detail = self.sdi.silent_install(
                 bundle_dir=Path(tmp), is_admin=True)
         self.assertFalse(installed)
-        self.assertEqual(reason, 'COPY_FILES')
+        self.assertEqual(reason, 'PAYLOAD_MISSING')
 
-    def test_happy_path_adds_driver_and_queue(self):
-        # v2.3: AddPrinterDriver(level 3) + AddPrinter through the fake
-        # Spooler; verification via the same module reports success.
-        captured = {}
-        class FakeWP:
-            # Stateful: the queue only exists once AddPrinter has run —
-            # exercises the real create-then-verify sequence.
-            queues = []
-            PRINTER_ENUM_LOCAL = 2
-            PRINTER_ENUM_CONNECTIONS = 4
-            @staticmethod
-            def AddPrinterDriver(server, level, info):
-                captured['info'] = info
-                return True
-            @staticmethod
-            def AddPrinter(server, level, info):
-                captured['printer'] = info
-                FakeWP.queues.append((0, 0, info['pPrinterName']))
-                return 1
-            @staticmethod
-            def ClosePrinter(handle):
-                return True
-            @staticmethod
-            def SetDefaultPrinter(name):
-                captured['default'] = name
-            @staticmethod
-            def EnumPrinters(flags, level=2):
-                return list(FakeWP.queues)
-        FakeWP.queues = []
+    def test_happy_path_runs_hidden_script_and_verifies(self):
         with tempfile.TemporaryDirectory() as tmp, \
-                patch.object(self.sdi, 'kv804_queue_installed',
-                             side_effect=[False, False, True]) as qv, \
-                patch.object(self.sdi, 'has_admin_rights', return_value=True), \
-                patch.object(self.sdi, 'get_system_driver_dir',
-                             return_value=str(Path(tmp) / 'x64')):
+                patch.object(self.sdi, 'kv804_queue_installed', return_value=False) as qv, \
+                patch.object(self.sdi, 'has_admin_rights', return_value=True):
+            qv.side_effect = [False, True]  # before: absent; after: present
             installed, reason, detail = self.sdi.silent_install(
                 bundle_dir=Path(__file__).resolve().parents[1] / 'assets' / 'kv804-driver',
-                is_admin=True, api_path={'win32print_module': FakeWP,
-                                         'detect_port': lambda: 'USB001'})
-        self.assertTrue(installed)
-        self.assertEqual(reason, 'INSTALLED')
-        self.assertEqual(qv.call_count, 3)  # wrapper + api pre-check + verify
-        info = captured['info']
-        self.assertEqual((info['Name'], info['Environment'], info['Version']),
-                         ('KV804', 'Windows x64', 3))
-        self.assertTrue(info['DriverPath'].endswith('UNIDRV.DLL'))
-        self.assertTrue(info['DataFile'].endswith('KV804.GPD'))
-        self.assertEqual(captured['printer']['pPortName'], 'USB001')
+                is_admin=True,
+                run_powershell=lambda s: json.dumps({"ok": True, "step": "DEFAULT"}))
+            self.assertTrue(installed)
+            self.assertEqual(reason, 'INSTALLED')
 
-    def test_failed_driver_registration_is_honest(self):
-        # API failure surfaces the step code in Vietnamese detail; no fake green.
+    def test_failed_script_is_honest_failure(self):
         with tempfile.TemporaryDirectory() as tmp, \
                 patch.object(self.sdi, 'kv804_queue_installed', return_value=False), \
-                patch.object(self.sdi, 'has_admin_rights', return_value=True), \
-                patch.object(self.sdi, 'get_system_driver_dir',
-                             return_value=str(Path(tmp) / 'x64')), \
-                patch.object(self.sdi, 'add_driver_via_api',
-                             return_value=(False, 'ADD_DRIVER_FAILED')):
+                patch.object(self.sdi, 'has_admin_rights', return_value=True):
             installed, reason, detail = self.sdi.silent_install(
                 bundle_dir=Path(__file__).resolve().parents[1] / 'assets' / 'kv804-driver',
-                is_admin=True)
-        self.assertFalse(installed)
-        self.assertEqual(reason, 'ADD_DRIVER_FAILED')
-        self.assertIn('KV804', detail)
-        self.assertNotIn('Traceback', detail)
-
-    def test_legacy_pnputil_fallback_still_available(self):
-        # api_path=False forces the v2.1 diagnostic script; failures keep the
-        # honest step code.
-        with tempfile.TemporaryDirectory() as tmp, \
-                patch.object(self.sdi, 'kv804_queue_installed', return_value=False), \
-                patch.object(self.sdi, 'has_admin_rights', return_value=True), \
-                patch.object(self.sdi, 'prepare_inf_payload',
-                             return_value=Path(tmp) / 'KV804.inf'):
-            installed, reason, detail = self.sdi.silent_install(
-                bundle_dir=Path(tmp), is_admin=True, api_path=False,
+                is_admin=True,
                 run_powershell=lambda s: json.dumps({"ok": False, "step": "DRIVER"}))
         self.assertFalse(installed)
         self.assertEqual(reason, 'SILENT_INSTALL_FAILED')
-        self.assertIn('DRIVER', detail)
+        self.assertIn('DRIVER', detail)   # step surfaced, no fake success
+        self.assertNotIn('Traceback', detail)
 
     def test_fallback_automation_never_waits_for_customer(self):
         ok, reason, detail = self.sdi.automation_fallback_installed()
@@ -294,155 +235,3 @@ class SilentInstallFlowTest(_SDIBase):
 
 if __name__ == '__main__':
     unittest.main()
-
-
-class UniversalEngineTest(unittest.TestCase):
-    """v2.3 Universal Silent Driver Engine: DRIVER_CATALOG + USB + LAN 9100."""
-
-    def setUp(self):
-        self.sdi = sdi
-        self.captured = {}
-
-        class FakeWP:
-            queues = []
-            PRINTER_ENUM_LOCAL = 2
-            PRINTER_ENUM_CONNECTIONS = 4
-
-            @staticmethod
-            def AddPrinterDriver(server, level, info):
-                self.captured['driver_info'] = info
-                return True
-
-            @staticmethod
-            def AddPrinter(server, level, info):
-                self.captured['printer'] = dict(info)
-                FakeWP.queues.append((0, 0, info['pPrinterName']))
-                return 1
-
-            @staticmethod
-            def ClosePrinter(handle):
-                return True
-
-            @staticmethod
-            def SetDefaultPrinter(name):
-                self.captured['default'] = name
-
-            @staticmethod
-            def EnumPrinters(flags, level=2):
-                return list(FakeWP.queues)
-
-        FakeWP.queues = []
-        self.FakeWP = FakeWP
-        self.tmp = TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        bundle = Path(self.tmp.name) / 'bundle'
-        (bundle / 'Windows x64').mkdir(parents=True)
-        for name in self.sdi.DRIVER_PAYLOAD_FILES:
-            (bundle / 'Windows x64' / name).write_bytes(b'x' * 10)
-        self.bundle = bundle
-
-    def _install(self, target, **extra):
-        with patch.object(self.sdi, 'has_admin_rights', return_value=True), \
-                patch.object(self.sdi, 'get_system_driver_dir',
-                             return_value=str(Path(self.tmp.name) / 'x64')):
-            return self.sdi.silent_install_device(
-                target, source_dir=self.bundle, is_admin=True,
-                win32print_module=self.FakeWP,
-                detect_port=lambda: 'USB003', **extra)
-
-    def test_kv804_usb_catalog(self):
-        installed, reason, detail = self._install(
-            {"device_id": "usb_vid1fc9_pid2016", "display_name": "KiotViet KV804",
-             "category": "thermal_receipt", "connection": "USB", "port": None})
-        self.assertTrue(installed)
-        self.assertEqual(reason, 'INSTALLED')
-        self.assertEqual(self.captured['driver_info']['Name'], 'KV804')
-        self.assertEqual(self.captured['printer']['pPortName'], 'USB003')
-        self.assertEqual(self.captured['driver_info']['Environment'], 'Windows x64')
-        self.assertEqual(self.captured['driver_info']['Version'], 3)
-        self.assertTrue(self.captured['driver_info']['DataFile'].endswith('KV804.GPD'))
-
-    def test_pos80_usb_resolves_pos80c_driver(self):
-        installed, reason, detail = self._install(
-            {"device_id": "usb_vid0416_pid5011", "display_name": "POS-80 Thermal Printer",
-             "category": "thermal_receipt", "connection": "USB", "port": None})
-        self.assertTrue(installed)
-        self.assertEqual(self.captured['driver_info']['Name'], 'POS-80C')
-        self.assertEqual(self.captured['printer']['pPortName'], 'USB003')
-
-    def test_xprinter_365b_label_catalog(self):
-        installed, reason, detail = self._install(
-            {"device_id": "usb_vid154f_pid6512", "display_name": "Xprinter XP-365B",
-             "category": "label_barcode", "connection": "USB", "port": None})
-        self.assertTrue(installed)
-        self.assertEqual(self.captured['driver_info']['Name'], 'Xprinter 365B')
-
-    def test_lan_9100_creates_tcpip_port_then_queue(self):
-        created = {}
-        installed, reason, detail = self._install(
-            {"device_id": "lan_9100", "display_name": "KiotViet LAN Printer",
-             "category": "thermal_receipt", "connection": "LAN",
-             "port": "192.168.1.88"},
-            create_lan_port_fn=lambda ip: (created.update(ip=ip),
-                                           (True, f"IP_{ip}"))[1])
-        self.assertTrue(installed)
-        self.assertEqual(created['ip'], '192.168.1.88')
-        self.assertEqual(self.captured['printer']['pPortName'], 'IP_192.168.1.88')
-        self.assertEqual(self.captured['printer']['pDriverName'], 'POS-80C')
-
-    def test_lan_port_failure_reports_lan_port_failed(self):
-        installed, reason, detail = self._install(
-            {"device_id": "lan_9100", "display_name": "KiotViet LAN Printer",
-             "category": "thermal_receipt", "connection": "LAN",
-             "port": "192.168.1.88"},
-            create_lan_port_fn=lambda ip: (False, ''))
-        self.assertFalse(installed)
-        self.assertEqual(reason, 'LAN_PORT_FAILED')
-        self.assertNotIn('Traceback', detail)
-
-    def test_lan_create_lan_port_hidden_script(self):
-        # Production create_lan_port uses the hidden runner and verifies the
-        # port exists; run_powershell injectable keeps it testable.
-        ok, name = self.sdi.create_lan_port(
-            '192.168.1.88', run_powershell=lambda script: 'PORT_OK')
-        self.assertTrue(ok)
-        self.assertEqual(name, 'IP_192.168.1.88')
-
-    def test_catalog_resolution_never_fails(self):
-        # Unknown device falls back to the KV804 entry — the engine always has
-        # a spec, so no printer family can crash the flow.
-        entry = self.sdi.resolve_catalog_entry(
-            {"device_id": "usb_vid9999_pid9999", "display_name": "Mystery Printer"})
-        self.assertEqual(entry['driver_name'], 'KV804')
-
-    def test_default_printer_set_only_when_no_other_thermal(self):
-        # A shop with an existing USB thermal queue keeps its default printer.
-        self._install(
-            {"device_id": "usb_vid1fc9_pid2016", "display_name": "KiotViet KV804",
-             "category": "thermal_receipt", "connection": "USB", "port": None},
-            printers=[{"name": "Old Bill Printer", "driver": "POS-80", "port": "USB001"}])
-        self.assertNotIn('default', self.captured)
-
-    def test_driver_registration_failure_surfaces_step(self):
-        with patch.object(self.sdi, 'has_admin_rights', return_value=True), \
-                patch.object(self.sdi, 'get_system_driver_dir',
-                             return_value=str(Path(self.tmp.name) / 'x64')), \
-                patch.object(self.sdi, 'add_driver_via_api',
-                             return_value=(False, 'ADD_DRIVER_FAILED')):
-            installed, reason, detail = self.sdi.silent_install_device(
-                {"device_id": "usb_vid1fc9_pid2016", "display_name": "KiotViet KV804",
-                 "category": "thermal_receipt", "connection": "USB"},
-                source_dir=self.bundle, is_admin=True)
-        self.assertFalse(installed)
-        self.assertEqual(reason, 'ADD_DRIVER_FAILED')
-        self.assertNotIn('Traceback', detail)
-
-    def test_queue_failure_surfaces_add_queue_failed(self):
-        def failing_queue(port):
-            return False, 'ADD_QUEUE_FAILED'
-        installed, reason, detail = self._install(
-            {"device_id": "usb_vid1fc9_pid2016", "display_name": "KiotViet KV804",
-             "category": "thermal_receipt", "connection": "USB", "port": None},
-            add_queue=failing_queue)
-        self.assertFalse(installed)
-        self.assertEqual(reason, 'ADD_QUEUE_FAILED')

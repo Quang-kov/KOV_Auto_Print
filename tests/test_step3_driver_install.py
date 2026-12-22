@@ -187,9 +187,9 @@ class ExecuteJobTargetFlow(unittest.TestCase):
         from printer_support import silent_driver_install as sdi
         job = {"job_id": "job_a" * 4, "lease_token": "tok",
                "target_device": dict(KV804_UNINSTALLED)}
-        with patch.object(sdi, "silent_install_device",
-                          return_value=(False, "ADD_DRIVER_FAILED",
-                                        "Không đăng ký được driver vào Windows.")):
+        with patch.object(sdi, "silent_install",
+                          return_value=(False, "SILENT_INSTALL_FAILED",
+                                        "Cài đặt ngầm dừng ở bước DRIVER.")):
             self.app._execute_job(job)
         step_calls = self.app._set_step.call_args_list
         fail_steps = [c.args[0] for c in step_calls if c.args[1] == "✗"]
@@ -202,7 +202,7 @@ class ExecuteJobTargetFlow(unittest.TestCase):
         job = {"job_id": "job_a" * 4, "lease_token": "tok",
                "target_device": dict(KV804_UNINSTALLED)}
         from printer_support import silent_driver_install as sdi
-        with patch.object(sdi, "silent_install_device",
+        with patch.object(sdi, "silent_install",
                           return_value=(True, "INSTALLED", "Đã cài ngầm driver KV804 thành công.")):
             self.app._execute_job(job)
         step_calls = self.app._set_step.call_args_list
