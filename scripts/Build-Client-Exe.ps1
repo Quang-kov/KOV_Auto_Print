@@ -1,9 +1,9 @@
 ﻿#Requires -Version 5.1
 <#
-Build-Client-Exe.ps1 - Dong goi KiotViet_Auto_Print.exe v1.1.0 bang PyInstaller.
+Build-Client-Exe.ps1 - Dong goi KiotViet_Auto_Print_v2.1.exe bang PyInstaller.
 Chay tren may Windows (khong can Admin):
   powershell -ExecutionPolicy Bypass -File .\scripts\Build-Client-Exe.ps1
-Ket qua: dist\KiotViet_Auto_Print.exe (--onefile --noconsole)
+Ket qua: dist\KiotViet_Auto_Print_v2.1.exe (--onefile --noconsole, cai driver ngam 100%)
 #>
 param([switch]$RunTests)
 $ErrorActionPreference='Stop'
@@ -44,18 +44,25 @@ if (-not $hasPyWin32) {
     $ErrorActionPreference = 'Stop'
 }
 
-Write-Host 'Build onefile/noconsole (nem kem driver KV804 vao exe)...'
+Write-Host 'Build onefile/noconsole v2.1 (nem kem driver KV804 INF payload)...'
 $ErrorActionPreference = 'Continue'
 $driverDir = Join-Path $root 'assets\kv804-driver'
-if (-not (Test-Path (Join-Path $driverDir 'POS Printer Driver V8.204.exe'))) {
-    throw 'Thieu assets\kv804-driver\POS Printer Driver V8.204.exe - khong the build v2.0.0.'
+$infDir = Join-Path $root 'assets\kv804-driver-inf'
+if (-not (Test-Path (Join-Path $driverDir 'Windows x64\KV804.GPD'))) {
+    throw 'Thieu assets\kv804-driver\Windows x64\KV804.GPD - khong the build v2.1.'
 }
+# Chuan bi assets\kv804-driver-inf (payload INF thuần cho cài ngầm pnputil)
+$infX64 = Join-Path $infDir 'Windows x64'
+New-Item -ItemType Directory -Path $infX64 -Force | Out-Null
+Copy-Item (Join-Path $driverDir 'Windows x64\*') $infX64 -Force
+Write-Host "  - INF payload: $infX64 ($(@(Get-ChildItem $infX64).Count) file)"
 $addData = @(
     "--add-data=$(Join-Path $driverDir 'POS Printer Driver V8.204.exe');kv804-driver",
     "--add-data=$(Join-Path $driverDir 'Windows x64');kv804-driver\Windows x64",
-    "--add-data=$(Join-Path $driverDir 'Windows NT x86');kv804-driver\Windows NT x86"
+    "--add-data=$(Join-Path $driverDir 'Windows NT x86');kv804-driver\Windows NT x86",
+    "--add-data=$(Join-Path $infDir 'Windows x64');kv804-driver-inf\Windows x64"
 )
-& $python -m PyInstaller --noconfirm --clean --onefile --noconsole --name KiotViet_Auto_Print `
+& $python -m PyInstaller --noconfirm --clean --onefile --noconsole --name KiotViet_Auto_Print_v2.1 `
     @addData `
     --hidden-import win32print --hidden-import win32api --hidden-import pywintypes `
     --hidden-import pythoncom --hidden-import win32timezone `
@@ -63,7 +70,7 @@ $addData = @(
 $buildExit = $LASTEXITCODE
 $ErrorActionPreference = 'Stop'
 if ($buildExit -ne 0) { throw 'PyInstaller build that bai.' }
-$out = Join-Path $root 'dist\KiotViet_Auto_Print.exe'
+$out = Join-Path $root 'dist\KiotViet_Auto_Print_v2.1.exe'
 if (-not (Test-Path $out)) { throw 'Khong thay exe output.' }
 
 $size = [math]::Round((Get-Item $out).Length / 1MB, 1)
@@ -76,4 +83,4 @@ Write-Host '  - driver KV804 nam trong exe (kv804-driver\...); thi co cai that k
 Write-Host 'Kiem tra tren may Windows sach (khong co Python) truoc khi phat hanh:'
 Write-Host '  1. Mo exe - UI hien, PIN hien thi (offline demo neu chua co backend).'
 Write-Host '  2. Nut "Xóa kẹt lệnh in" va "In thử" hoat dong khong loi DLL.'
-Write-Host '  3. Neu backend chay: PIN that 6 so do Broker cap, nut Ket noi lai OK.'
+Write-Host '  3. Neu backend chay: PIN that 6 so do Broker cap; Bước 3 cai driver NGAM (pnputil + Add-Printer), khong popup.'

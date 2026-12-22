@@ -182,14 +182,15 @@ class ExecuteJobTargetFlow(unittest.TestCase):
         self.assertEqual(target["device_id"], "usb_vid1fc9_pid2016")
 
     def test_step3_failure_skips_print_and_reports_need_human(self):
-        # Driverless target -> real install attempted (bundle missing in test
-        # env) -> step 3 marked FAIL, step 5 skipped, backend NEED_HUMAN.
+        # Silent install fails (no payload anywhere) -> step 3 marked FAIL,
+        # step 5 skipped, backend NEED_HUMAN. Honest failure, never fake green.
+        from printer_support import silent_driver_install as sdi
         job = {"job_id": "job_a" * 4, "lease_token": "tok",
                "target_device": dict(KV804_UNINSTALLED)}
-        with patch.object(cdi, "bundled_driver_dir", return_value=None):
-            with patch.object(self.app.backend, "base", "https://example.test"), \
-                    patch.object(cdi, "download_driver_from_backend", return_value=None):
-                self.app._execute_job(job)
+        with patch.object(sdi, "silent_install",
+                          return_value=(False, "SILENT_INSTALL_FAILED",
+                                        "Cài đặt ngầm dừng ở bước DRIVER.")):
+            self.app._execute_job(job)
         step_calls = self.app._set_step.call_args_list
         fail_steps = [c.args[0] for c in step_calls if c.args[1] == "✗"]
         self.assertIn(2, fail_steps)        # step 3 marked red, not green
@@ -200,8 +201,9 @@ class ExecuteJobTargetFlow(unittest.TestCase):
     def test_step3_success_runs_print_and_reports_confirmation(self):
         job = {"job_id": "job_a" * 4, "lease_token": "tok",
                "target_device": dict(KV804_UNINSTALLED)}
-        with patch.object(cdi, "install_kv804_driver",
-                          return_value=(True, "INSTALLED", "Đã cài driver KV804 thành công.")):
+        from printer_support import silent_driver_install as sdi
+        with patch.object(sdi, "silent_install",
+                          return_value=(True, "INSTALLED", "Đã cài ngầm driver KV804 thành công.")):
             self.app._execute_job(job)
         step_calls = self.app._set_step.call_args_list
         # step 3 done symbol then step 5 done symbol
