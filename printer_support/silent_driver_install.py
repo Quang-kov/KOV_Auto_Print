@@ -677,8 +677,9 @@ def add_printer_queue(port, printers=None, win32print_module=None):
                 'pPrinterName': PRINTER_NAME,
                 'pDriverName': DRIVER_NAME,
                 'pPortName': port,
+                'pPrintProcessor': 'winprint',
+                'pDatatype': 'RAW',
                 'Attributes': 0,
-                'DefaultDataType': 'RAW',
             })
             if handle:
                 module.ClosePrinter(handle)
@@ -911,8 +912,14 @@ def silent_install_device(target_device, source_dir=None, driver_dir=None,
             queue_port = detect_port()
         else:
             queue_port = detect_usb_port_for_device()
-    queue_spec = {'pPrinterName': entry['printer_name'], 'pDriverName': entry['driver_name'],
-                  'pPortName': queue_port, 'Attributes': 0, 'DefaultDataType': 'RAW'}
+    queue_spec = {
+        'pPrinterName': entry['printer_name'],
+        'pDriverName': entry['driver_name'],
+        'pPortName': queue_port,
+        'pPrintProcessor': 'winprint',
+        'pDatatype': 'RAW',
+        'Attributes': 0,
+    }
     if add_queue is not None:
         ok, step = add_queue(queue_port)
     else:
@@ -926,7 +933,11 @@ def silent_install_device(target_device, source_dir=None, driver_dir=None,
                     win32print_module.ClosePrinter(handle)
             ok, step = True, 'QUEUE'
         except Exception:
-            ok, step = False, 'ADD_QUEUE_FAILED'
+            # Hidden PowerShell Add-Printer fallback (zero popup, CREATE_NO_WINDOW)
+            ps = (f"Add-Printer -Name '{entry['printer_name']}' "
+                  f"-DriverName '{entry['driver_name']}' -PortName '{queue_port}' -ErrorAction Stop; 'OK'")
+            out = _run_hidden(ps, timeout=30)
+            ok, step = (True, 'QUEUE') if out and 'OK' in out else (False, 'ADD_QUEUE_FAILED')
     if not ok:
         return False, step, (
             'Đã cài driver nhưng chưa tạo được hàng đợi máy trong Windows. '
