@@ -62,7 +62,7 @@ $addData = @(
     "--add-data=$(Join-Path $driverDir 'Windows NT x86');kv804-driver\Windows NT x86",
     "--add-data=$(Join-Path $infDir 'Windows x64');kv804-driver-inf\Windows x64"
 )
-& $python -m PyInstaller --noconfirm --clean --onefile --noconsole --name KiotViet_Auto_Print_v2.8 `
+& $python -m PyInstaller --noconfirm --clean --onefile --noconsole --name KiotViet_Auto_Print_v2.9 `
     @addData `
     --hidden-import win32print --hidden-import win32api --hidden-import pywintypes `
     --hidden-import pythoncom --hidden-import win32timezone `
@@ -70,7 +70,7 @@ $addData = @(
 $buildExit = $LASTEXITCODE
 $ErrorActionPreference = 'Stop'
 if ($buildExit -ne 0) { throw 'PyInstaller build that bai.' }
-$out = Join-Path $root 'dist\KiotViet_Auto_Print_v2.8.exe'
+$out = Join-Path $root 'dist\KiotViet_Auto_Print_v2.9.exe'
 if (-not (Test-Path $out)) { throw 'Khong thay exe output.' }
 
 $size = [math]::Round((Get-Item $out).Length / 1MB, 1)

@@ -152,3 +152,55 @@ def build_test_print_payload(pin_text="------", timestamp=None):
     payload += b"\n\n\n"
     payload += b"\x1d\x56\x00"        # GS V 0 full cut
     return bytes(payload)
+
+
+def build_label_test_payload(pin_text="------", timestamp=None):
+    """50x30mm TSPL test label for barcode/label printers (XP-365B/350B/TSC/Gprinter).
+
+    Pure ASCII bytes; never mixes str into bytes.
+    """
+    safe_pin = "".join(ch if ch.isascii() and ch.isprintable() else "-" for ch in str(pin_text or "------"))
+    safe_time = "".join(ch if ch.isascii() and ch.isprintable() else "-" for ch in str(timestamp or ""))
+    lines = [
+        "SIZE 50 mm, 30 mm",
+        "GAP 2 mm, 0 mm",
+        "DIRECTION 1",
+        "CLS",
+        'TEXT 20,20,"2",0,1,1,"KIOTVIET AUTO PRINT"',
+        f'TEXT 20,60,"2",0,1,1,"PIN: {safe_pin}"',
+        f'TEXT 20,100,"1",0,1,1,"{safe_time}"',
+        'TEXT 20,140,"2",0,1,1,"TEM IN TEST OK"',
+        "PRINT 1,1",
+        "",
+    ]
+    return "\r\n".join(lines).encode("ascii", "ignore")
+
+
+def send_lan_raw_print(ip, payload, port=9100, timeout=3.0):
+    """Send raw ESC/POS or TSPL bytes directly to a LAN 9100 printer."""
+    if not isinstance(payload, (bytes, bytearray)) or not ip:
+        return False
+    import socket
+    try:
+        with socket.create_connection((str(ip).replace("IP_", ""), int(port)), timeout=timeout) as sock:
+            sock.sendall(bytes(payload))
+        return True
+    except Exception:
+        return False
+
+
+def kick_cash_drawer(printer_name=None, pin=2):
+    """Send ESC/POS cash drawer kick pulse to a thermal receipt printer.
+
+    Never sends to office_a4/virtual queues. Returns (ok: bool, printer_used: str|None).
+    """
+    from .cash_drawer import create_drawer_kick_command
+    from .hardware_scanner import classify_queue
+    pulse = create_drawer_kick_command(pin=pin)
+    if printer_name:
+        return send_raw_print(printer_name, pulse, doc_name="KiotViet Drawer Kick"), printer_name
+    for p in list_windows_printers():
+        if classify_queue(p.get("name", ""), p.get("driver", ""), p.get("port", "")) == "thermal_receipt":
+            if send_raw_print(p["name"], pulse, doc_name="KiotViet Drawer Kick"):
+                return True, p["name"]
+    return False, None

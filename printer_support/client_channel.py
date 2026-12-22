@@ -102,8 +102,8 @@ class ClientChannel:
                     'device_id': text_value(str(item.get('device_id', '')), 80),
                     'display_name': text_value(str(item.get('display_name', '')), 120),
                     'category': item.get('category') if item.get('category') in {
-                        'thermal_receipt', 'label_barcode', 'office_a4', 'virtual',
-                        'unknown'} else 'unknown',
+                        'thermal_receipt', 'label_barcode', 'barcode_scanner',
+                        'office_a4', 'virtual', 'unknown'} else 'unknown',
                     'connection': item.get('connection') if item.get('connection') in {
                         'USB', 'LAN', 'COM', 'WSD', 'OTHER'} else 'OTHER',
                     'port': text_value(str(item.get('port', '')), 40) if item.get('port') else None,
@@ -119,6 +119,34 @@ class ClientChannel:
         ready = service.readiness()
         if ready.get('ready') is not True:
             raise Problem(409, ready.get('reason_code') or 'EXECUTOR_NOT_READY')
+        # Same PC reconnecting ("Kết nối lại"): auto-revoke its own prior active
+        # registration/grant so the customer is never stuck on 409.
+        if machine:
+            now_check = self.broker.clock()
+            with self.broker.lock:
+                prev = self.broker.db.execute(
+                    'SELECT client_id, code_hash FROM client_registrations '
+                    'WHERE machine=? AND revoked=0 AND expires>?',
+                    (machine, now_check)).fetchall()
+                if prev:
+                    self.broker.db.execute(
+                        'UPDATE client_registrations SET revoked=1 '
+                        'WHERE machine=? AND revoked=0', (machine,))
+                    for row in prev:
+                        self.broker.db.execute(
+                            'UPDATE mcp_execution_grants SET revoked=1 WHERE code_hash=?',
+                            (row['code_hash'],))
+                        g = self.broker.db.execute(
+                            'SELECT session_ref, job_id FROM mcp_execution_grants WHERE code_hash=?',
+                            (row['code_hash'],)).fetchone()
+                        if g and g['session_ref']:
+                            self.broker.db.execute(
+                                'UPDATE sessions SET expires=0 WHERE ref=?', (g['session_ref'],))
+                        if g and g['job_id']:
+                            self.broker.db.execute(
+                                "UPDATE jobs SET status='CANCELLED', updated=? "
+                                "WHERE id=? AND status NOT IN ('COMPLETED','FAILED','NEED_HUMAN','CANCELLED')",
+                                (now_check, g['job_id']))
         grant = service.grant_from_local_console(True)
         code, pin = grant['support_session_code'], grant['short_pin']
         now = self.broker.clock()
@@ -186,7 +214,14 @@ class ClientChannel:
                                                 'target_device_id': target_device_id,
                                                 'target_device': target_device},
                         'session': self._session_view(reg)}
-        return {'commands': [], 'job': None, 'session': self._session_view(reg)}
+            commands = []
+            if job is not None and 'drawer_kick_at' in job.keys() and job['drawer_kick_at']:
+                commands.append({
+                    'type': 'DRAWER_KICK',
+                    'job_id': job['id'],
+                    'kick_at': job['drawer_kick_at'],
+                })
+        return {'commands': commands, 'job': None, 'session': self._session_view(reg)}
 
     def _session_view(self, reg):
         grant = self.broker.db.execute('SELECT * FROM mcp_execution_grants WHERE code_hash=?',

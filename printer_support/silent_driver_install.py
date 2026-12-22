@@ -327,6 +327,78 @@ DRIVER_CATALOG = {
                       'STDNAMES.GPD', 'TTFSUB.GPD', 'UNIRES.DLL'],
         'payload_key': 'kv804',
     },
+    'xp-n160': {
+        'driver_name': 'POS-80C', 'printer_name': 'Xprinter XP-N160II',
+        'payload_dir': 'Windows x64',
+        'data_file': 'KV804.GPD', 'config_file': 'UNIDRVUI.DLL',
+        'help_file': 'UNIDRV.HLP', 'driver_path': 'UNIDRV.DLL',
+        'dependent': ['KV804.dll', 'KV804.ini', 'KV804RES.dll',
+                      'STDNAMES.GPD', 'TTFSUB.GPD', 'UNIRES.DLL'],
+        'payload_key': 'kv804',
+    },
+    'epson': {
+        'driver_name': 'POS-80C', 'printer_name': 'EPSON TM-T82 Receipt',
+        'payload_dir': 'Windows x64',
+        'data_file': 'KV804.GPD', 'config_file': 'UNIDRVUI.DLL',
+        'help_file': 'UNIDRV.HLP', 'driver_path': 'UNIDRV.DLL',
+        'dependent': ['KV804.dll', 'KV804.ini', 'KV804RES.dll',
+                      'STDNAMES.GPD', 'TTFSUB.GPD', 'UNIRES.DLL'],
+        'payload_key': 'kv804',
+    },
+    'rongta': {
+        'driver_name': 'POS-80C', 'printer_name': 'Rongta RP80',
+        'payload_dir': 'Windows x64',
+        'data_file': 'KV804.GPD', 'config_file': 'UNIDRVUI.DLL',
+        'help_file': 'UNIDRV.HLP', 'driver_path': 'UNIDRV.DLL',
+        'dependent': ['KV804.dll', 'KV804.ini', 'KV804RES.dll',
+                      'STDNAMES.GPD', 'TTFSUB.GPD', 'UNIRES.DLL'],
+        'payload_key': 'kv804',
+    },
+    'bixolon': {
+        'driver_name': 'POS-80C', 'printer_name': 'Bixolon SRP-350',
+        'payload_dir': 'Windows x64',
+        'data_file': 'KV804.GPD', 'config_file': 'UNIDRVUI.DLL',
+        'help_file': 'UNIDRV.HLP', 'driver_path': 'UNIDRV.DLL',
+        'dependent': ['KV804.dll', 'KV804.ini', 'KV804RES.dll',
+                      'STDNAMES.GPD', 'TTFSUB.GPD', 'UNIRES.DLL'],
+        'payload_key': 'kv804',
+    },
+    'xp-350b': {
+        'driver_name': 'Xprinter 350B', 'printer_name': 'Xprinter XP-350B',
+        'payload_dir': 'Windows x64',
+        'data_file': 'KV804.GPD', 'config_file': 'UNIDRVUI.DLL',
+        'help_file': 'UNIDRV.HLP', 'driver_path': 'UNIDRV.DLL',
+        'dependent': ['KV804.dll', 'KV804.ini', 'KV804RES.dll',
+                      'STDNAMES.GPD', 'TTFSUB.GPD', 'UNIRES.DLL'],
+        'payload_key': 'kv804',
+    },
+    'godex': {
+        'driver_name': 'GoDEX G500', 'printer_name': 'Godex G500',
+        'payload_dir': 'Windows x64',
+        'data_file': 'KV804.GPD', 'config_file': 'UNIDRVUI.DLL',
+        'help_file': 'UNIDRV.HLP', 'driver_path': 'UNIDRV.DLL',
+        'dependent': ['KV804.dll', 'KV804.ini', 'KV804RES.dll',
+                      'STDNAMES.GPD', 'TTFSUB.GPD', 'UNIRES.DLL'],
+        'payload_key': 'kv804',
+    },
+    'tsc': {
+        'driver_name': 'TSC TE200', 'printer_name': 'TSC TE200',
+        'payload_dir': 'Windows x64',
+        'data_file': 'KV804.GPD', 'config_file': 'UNIDRVUI.DLL',
+        'help_file': 'UNIDRV.HLP', 'driver_path': 'UNIDRV.DLL',
+        'dependent': ['KV804.dll', 'KV804.ini', 'KV804RES.dll',
+                      'STDNAMES.GPD', 'TTFSUB.GPD', 'UNIRES.DLL'],
+        'payload_key': 'kv804',
+    },
+    'gprinter': {
+        'driver_name': 'Gprinter 3120', 'printer_name': 'Gprinter GP-3120TU',
+        'payload_dir': 'Windows x64',
+        'data_file': 'KV804.GPD', 'config_file': 'UNIDRVUI.DLL',
+        'help_file': 'UNIDRV.HLP', 'driver_path': 'UNIDRV.DLL',
+        'dependent': ['KV804.dll', 'KV804.ini', 'KV804RES.dll',
+                      'STDNAMES.GPD', 'TTFSUB.GPD', 'UNIRES.DLL'],
+        'payload_key': 'kv804',
+    },
     # Kitchen/bill printers on the LAN (RAW 9100) share the same UniDrv queue
     # spec; the connection field picks the TCP/IP port path.
     'lan_9100': {
@@ -354,7 +426,12 @@ def resolve_catalog_entry(target_device):
     ]).lower()
     for key, entry in DRIVER_CATALOG.items():
         if key.lower() in haystack:
-            return entry
+            resolved = dict(entry)
+            if key == 'lan_9100':
+                ip = str(target_device.get('port') or '').replace('IP_', '').strip()
+                if re.fullmatch(r'\d+\.\d+\.\d+\.\d+', ip):
+                    resolved['printer_name'] = f'KiotViet LAN ({ip})'
+            return resolved
     return DEFAULT_CATALOG_ENTRY
 
 

@@ -21,11 +21,12 @@ from urllib import error as urlerror
 from printer_support.hardware_scanner import scan_all, classify_queue
 from printer_support.receipt_fix import (
     clear_spooler, list_windows_printers, build_test_print_payload,
-    detect_usb_port_jumps, send_raw_print, get_default_printer_name,
+    build_label_test_payload, detect_usb_port_jumps, send_raw_print,
+    send_lan_raw_print, kick_cash_drawer, get_default_printer_name,
 )
 from printer_support import client_driver_install, silent_driver_install
 
-APP_VERSION = "2.8.0"
+APP_VERSION = "2.9.0"
 
 # Windows printing & spooler API imports
 try:
@@ -146,6 +147,7 @@ class KiotVietAutoPrintApp:
         self.pin_code = None
         self.registration = None
         self.active_job = None
+        self.kicked_events = set()
         self.stop_event = threading.Event()
         self.worker_thread = None
         self.scan_lock = threading.Lock()
@@ -273,6 +275,15 @@ class KiotVietAutoPrintApp:
                         self.backend.heartbeat(job["job_id"], job["lease_token"])
                     except Exception:
                         pass
+                for cmd in (data.get("commands") or []):
+                    if cmd.get("type") == "DRAWER_KICK":
+                        key = (cmd.get("job_id"), cmd.get("kick_at"))
+                        if key not in self.kicked_events:
+                            self.kicked_events.add(key)
+                            ok, pname = kick_cash_drawer()
+                            msg = (f"Đã gửi xung mở két tiền qua máy in: {pname}"
+                                   if ok else "Không gửi được lệnh mở két tiền. Kiểm tra máy in bill & dây RJ11.")
+                            self.root.after(0, lambda m=msg: self.log_message(m))
                 session = data.get("session") or {}
                 self._update_session_ui(session)
             except Exception:
@@ -423,9 +434,21 @@ class KiotVietAutoPrintApp:
                 if by_name:
                     candidates = by_name
         if not candidates:
+            if target_device and str(target_device.get("connection") or "").upper() == "LAN":
+                ip = str(target_device.get("port") or "").replace("IP_", "")
+                if ip:
+                    is_label = target_device.get("category") == "label_barcode"
+                    payload = (build_label_test_payload if is_label else build_test_print_payload)(
+                        self.pin_code or "------", time.strftime("%Y-%m-%d %H:%M:%S"))
+                    if send_lan_raw_print(ip, payload):
+                        self.root.after(0, lambda ip=ip: self.log_message(
+                            f"Đã gửi trang in thử trực tiếp qua LAN {ip}:9100"))
+                        return True
             return False
-        payload = build_test_print_payload(self.pin_code or "------",
-                                           time.strftime("%Y-%m-%d %H:%M:%S"))
+        is_label = bool(target_device and target_device.get("category") == "label_barcode")
+        payload_fn = build_label_test_payload if is_label else build_test_print_payload
+        payload = payload_fn(self.pin_code or "------",
+                             time.strftime("%Y-%m-%d %H:%M:%S"))
         for printer in candidates:
             if send_raw_print(printer["name"], payload):
                 self.root.after(0, lambda name=printer["name"]: self.log_message(
@@ -460,11 +483,16 @@ class KiotVietAutoPrintApp:
     def render_device_list(self, devices):
         for child in self.devices_frame.winfo_children():
             child.destroy()
-        thermal, others = [], []
+        thermal, scanners, others = [], [], []
         for d in devices or []:
-            (thermal if d.get("category") in ("thermal_receipt", "label_barcode")
-             else others).append(d)
-        if not thermal and not others:
+            cat = d.get("category")
+            if cat in ("thermal_receipt", "label_barcode"):
+                thermal.append(d)
+            elif cat == "barcode_scanner":
+                scanners.append(d)
+            else:
+                others.append(d)
+        if not thermal and not scanners and not others:
             tk.Label(self.devices_frame, text="Chưa quét được thiết bị nào.",
                      font=("Segoe UI", 9), bg="white", fg="#777777").pack(anchor="w", pady=2)
             return
@@ -481,6 +509,15 @@ class KiotVietAutoPrintApp:
         else:
             tk.Label(self.devices_frame, text="• Không thấy máy in hóa đơn/tem nào cắm vào máy.",
                      font=("Segoe UI", 9), bg="white", fg="#D9381E").pack(anchor="w")
+        if scanners:
+            tk.Label(self.devices_frame, text="🔍 Máy quét mã vạch:",
+                     font=("Segoe UI", 9, "bold"), bg="white", fg="#0070BA").pack(anchor="w", pady=(6, 0))
+            for d in scanners[:4]:
+                st = d.get("status_text", "")
+                color = "#D9381E" if "CẢNH BÁO" in st else "#28A745"
+                tk.Label(self.devices_frame, text=f"• {d['display_name']} — {st}",
+                         font=("Segoe UI", 8), bg="white", fg=color, wraplength=480,
+                         justify="left").pack(anchor="w")
         if others:
             tk.Label(self.devices_frame, text="🖥 Máy in khác / văn phòng:",
                      font=("Segoe UI", 9, "bold"), bg="white", fg="#666666").pack(anchor="w", pady=(6, 0))

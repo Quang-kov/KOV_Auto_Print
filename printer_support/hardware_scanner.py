@@ -31,23 +31,41 @@ USB_DEVICE_TABLE = {
     ('164B', '0101'): ('KPOS', 'KPOS ZY307', 'thermal_receipt'),
     ('164B', '0203'): ('KPOS', 'KPOS ZY606', 'thermal_receipt'),
     ('0DD4', '00A0'): ('Godex', 'Godex G500', 'label_barcode'),
+    ('154F', '6511'): ('Xprinter', 'Xprinter XP-350B', 'label_barcode'),
+    ('1203', '0270'): ('TSC', 'TSC TE200', 'label_barcode'),
+    ('0471', '0055'): ('Gprinter', 'Gprinter GP-3120TU', 'label_barcode'),
+    ('1504', '0006'): ('Bixolon', 'Bixolon SRP-350', 'thermal_receipt'),
+    ('0FE6', '811E'): ('Rongta', 'Rongta RP80', 'thermal_receipt'),
     ('03F0', '3B17'): ('HP', 'HP USB Printer', 'office_a4'),
 }
 
-# USB vendors we cannot name per-model but that are thermal/label engines.
-THERMAL_VENDORS = {'1FC9', '0483', '0416', '154F', '164B', '04B8', '0DD4'}
+# USB HID barcode scanners (VID -> vendor name)
+BARCODE_SCANNER_VENDORS = {
+    '0C2E': 'Honeywell',
+    '05E0': 'Zebra / Symbol',
+    '05F9': 'Datalogic',
+    '065A': 'Opticon',
+    '1EAB': 'Newland',
+    '1A86': 'KPOS / Syble',
+    '2DD6': 'Syble / Antech',
+}
 
-OFFICE_BRANDS = ('brother', 'canon', 'hewlett-packard', 'hp ', 'lexmark',
+# USB vendors we cannot name per-model but that are thermal/label engines.
+THERMAL_VENDORS = {'1FC9', '0483', '0416', '154F', '164B', '04B8', '0DD4', '1203', '1504', '0FE6'}
+
+OFFICE_BRANDS = ('brother', 'canon', 'hewlett-packard', 'hp ', 'epson', 'lexmark',
                  'ricoh', 'samsung', 'xerox', 'konica', 'kyocera', 'sharp')
 
 VIRTUAL_QUEUES = ('microsoft print to pdf', 'microsoft xps document writer',
                   'fax', 'onenote', 'anydesk printer', 'adobe pdf',
                   'pdf24', 'dopdf', 'cutepdf', 'foxit pdf')
 
-LABEL_HINTS = ('label', 'barcode', 'tem', '365b', 'g500', 'g530', 'zp ', 'gk888')
+LABEL_HINTS = ('label', 'barcode', 'tem', '365b', '350b', 'g500', 'g530', 'godex',
+               'tsc', 'te200', 'ttp-', 'gprinter', 'gp-3120', 'zp ', 'gk888')
 
 THERMAL_HINTS = ('thermal', 'receipt', 'pos-', 'pos ', '80c', 'q200', 'zy307',
-                 'zy606', 'kv804', 'k80', 'tm-', 'xp-', '58mm', '80mm', 'bill')
+                 'zy606', 'kv804', 'k80', 'k58', 'tm-', 'xp-', '58mm', '80mm',
+                 'bill', 'rongta', 'rp80', 'rp58', 'bixolon', 'srp-', 'zywell', 'n160')
 
 
 def classify_queue(name, driver='', port=''):
@@ -306,11 +324,87 @@ def scan_com_ports():
     return devices
 
 
+def scan_barcode_scanners(pnp_probe=None, process_probe=None):
+    """Detect USB HID barcode scanners and Vietnamese IME conflicts (UniKey/EVKey)."""
+    from .barcode_scanner import check_vietnamese_ime_conflict
+    devices = []
+    # 1. Running processes -> check UniKey/EVKey conflict
+    ime_info = {'has_conflict': False, 'detected_imes': [], 'advice': None}
+    try:
+        if process_probe is not None:
+            procs = list(process_probe() or [])
+        else:
+            import subprocess
+            cf = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+            done = subprocess.run(
+                ['tasklist', '/FO', 'CSV', '/NH'],
+                capture_output=True, timeout=6, creationflags=cf)
+            procs = []
+            for line in done.stdout.decode('utf-8', 'ignore').splitlines():
+                parts = line.strip().split('","')
+                if parts:
+                    procs.append(parts[0].strip('"'))
+        ime_info = check_vietnamese_ime_conflict(procs)
+    except Exception:
+        pass
+
+    # 2. USB HID barcode scanner PnP lookup
+    raw_items = []
+    try:
+        if pnp_probe is not None:
+            raw_items = list(pnp_probe() or [])
+        else:
+            import json, subprocess
+            cf = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+            ps = (
+                "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); "
+                "$d = Get-PnpDevice -PresentOnly -Class HIDClass,Keyboard,USB -ErrorAction SilentlyContinue "
+                "| Where-Object { $_.Status -eq 'OK' -and $_.InstanceId -match 'VID_' } "
+                "| Select-Object FriendlyName, InstanceId; "
+                "if ($d) { $d | ConvertTo-Json -Compress } else { '[]' }"
+            )
+            done = subprocess.run(
+                ['powershell', '-NoProfile', '-NonInteractive', '-Command', ps],
+                capture_output=True, timeout=8, creationflags=cf)
+            parsed = json.loads(done.stdout.decode('utf-8', 'ignore') or '[]')
+            raw_items = [parsed] if isinstance(parsed, dict) else (parsed or [])
+    except Exception:
+        raw_items = []
+
+    seen_vidpid = set()
+    for item in raw_items:
+        inst = str(item.get('InstanceId') or '')
+        friendly = str(item.get('FriendlyName') or '')
+        m = re.search(r'VID_([0-9A-F]{4})&PID_([0-9A-F]{4})', inst, re.IGNORECASE)
+        if not m:
+            continue
+        vid, pid = m.group(1).upper(), m.group(2).upper()
+        vendor = BARCODE_SCANNER_VENDORS.get(vid)
+        if not vendor and not any(k in friendly.lower() for k in ('barcode', 'scanner', 'honeywell', 'zebra', 'datalogic', 'symbol')):
+            continue
+        key = (vid, pid)
+        if key in seen_vidpid:
+            continue
+        seen_vidpid.add(key)
+        label = f"Máy quét mã vạch {vendor or friendly or 'USB'}"
+        status_note = (f"Sẵn sàng — CẢNH BÁO: đang bật {', '.join(ime_info['detected_imes'])} "
+                       "(có thể gây lỗi dấu khi quét mã)"
+                       if ime_info['has_conflict'] else 'Sẵn sàng (USB HID)')
+        dev = make_device(
+            'scanner', f'hid_vid{vid.lower()}_pid{pid.lower()}',
+            label, 'barcode_scanner', 'USB',
+            port=None, driver_installed=True)
+        dev['status_text'] = status_note
+        devices.append(dev)
+    return devices
+
+
 def scan_all():
     """Full scan. Never raises; bad probes simply return nothing."""
     devices = []
     seen = set()
-    for device in (scan_usb_pnp() + scan_windows_printers() + scan_lan() + scan_com_ports()):
+    for device in (scan_usb_pnp() + scan_windows_printers() + scan_lan()
+                   + scan_com_ports() + scan_barcode_scanners()):
         if device['device_id'] in seen:
             continue
         seen.add(device['device_id'])
