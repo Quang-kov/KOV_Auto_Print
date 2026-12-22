@@ -224,39 +224,44 @@ $inf = '{inf}'
 $driverName = '{driver}'
 $printerName = '{printer}'
 $portName = '{port}'
-$result = {{ step = 'START'; ok = $false }}
+$result = @{{ step = 'START'; ok = $false; error = '' }}
 
-pnputil.exe /add-driver $inf /install 2>&1 | Out-Null
-$result.step = 'PNPUTIL'
+try {{
+    $pnpOut = & pnputil.exe /add-driver $inf /install 2>&1 | Out-String
+    $result.step = 'PNPUTIL'
 
-Add-PrinterDriver -Name $driverName -ErrorAction Stop
-$result.step = 'DRIVER'
+    Add-PrinterDriver -Name $driverName -InfPath $inf -ErrorAction SilentlyContinue
+    if (-not (Get-PrinterDriver -Name $driverName -ErrorAction SilentlyContinue)) {{
+        Add-PrinterDriver -Name $driverName -ErrorAction Stop
+    }}
+    $result.step = 'DRIVER'
 
-$ports = @(Get-PrinterPort | Where-Object {{ $_.Name -match '^USB00\d$' }} | Select-Object -ExpandProperty Name)
-$portName = if ($ports -contains '{port}') {{ '{port}' }} elseif ($ports.Count -gt 0) {{ $ports[0] }} else {{ 'USB001' }}
+    $ports = @(Get-PrinterPort | Where-Object {{ $_.Name -match '^USB00\d$' }} | Select-Object -ExpandProperty Name)
+    $portName = if ($ports -contains '{port}') {{ '{port}' }} elseif ($ports.Count -gt 0) {{ $ports[0] }} else {{ 'USB001' }}
 
-$existing = Get-Printer | Where-Object {{ $_.Name -eq $printerName }}
-if (-not $existing) {{
-    Add-Printer -Name $printerName -DriverName $driverName -PortName $portName -ErrorAction Stop
+    $existing = Get-Printer | Where-Object {{ $_.Name -eq $printerName }}
+    if (-not $existing) {{
+        Add-Printer -Name $printerName -DriverName $driverName -PortName $portName -ErrorAction Stop
+    }}
+    $result.step = 'QUEUE'
+
+    # Default printer only when no other thermal queue exists (a shop's existing
+    # bill printer keeps priority over a freshly added KV804).
+    $thermalOthers = @(Get-Printer | Where-Object {{
+        $_.Name -ne $printerName -and $_.PortName -match '^USB00\d$' }})
+    if ($thermalOthers.Count -eq 0) {{
+        $wmic = Get-CimInstance Win32_Printer -Filter "Name='$printerName'"
+        if ($wmic) {{
+            Invoke-CimMethod -InputObject $wmic -MethodName SetDefaultPrinter | Out-Null
+        }}
+    }}
+    $result.step = 'DEFAULT'
+
+    $verify = Get-Printer | Where-Object {{ $_.Name -eq $printerName -and $_.DriverName -eq $driverName }}
+    if ($verify) {{ $result.ok = $true }} else {{ $result.ok = $false }}
+}} catch {{
+    $result.error = $_.Exception.Message
 }}
-$result.step = 'QUEUE'
-
-# Default printer only when no other thermal queue exists (a shop's existing
-# bill printer keeps priority over a freshly added KV804).
-$thermalOthers = @(Get-Printer | Where-Object {{
-    $_.Name -ne $printerName -and $_.PortName -match '^USB00\d$' }})
-if ($thermalOthers.Count -eq 0) {{
-    Set-Printer -Name $printerName -ErrorAction SilentlyContinue
-    (New-Object -ComObject WScript.Shell) | Out-Null
-}}
-$wmic = Get-CimInstance Win32_Printer -Filter "Name='$printerName'"
-if ($wmic -and $thermalOthers.Count -eq 0) {{
-    Invoke-CimMethod -InputObject $wmic -MethodName SetDefaultPrinter | Out-Null
-}}
-$result.step = 'DEFAULT'
-
-$verify = Get-Printer | Where-Object {{ $_.Name -eq $printerName -and $_.DriverName -eq $driverName }}
-if ($verify) {{ $result.ok = $true }} else {{ $result.ok = $false }}
 ConvertTo-Json $result -Compress
 """
 
