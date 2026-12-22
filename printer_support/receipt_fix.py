@@ -21,7 +21,8 @@ def clear_spooler():
     if WIN32_AVAILABLE:
         try:
             flags = (win32print.PRINTER_ENUM_LOCAL | win32print.PRINTER_ENUM_CONNECTIONS)
-            for _, _, name in win32print.EnumPrinters(flags):
+            for item in win32print.EnumPrinters(flags):
+                name = str(item[2])
                 try:
                     handle = win32print.OpenPrinter(
                         name, {"DesiredAccess": win32print.PRINTER_ALL_ACCESS})
@@ -60,8 +61,8 @@ def list_windows_printers():
         return result
     try:
         flags = (win32print.PRINTER_ENUM_LOCAL | win32print.PRINTER_ENUM_CONNECTIONS)
-        for _, _, name in win32print.EnumPrinters(flags):
-            name = str(name)
+        for item in win32print.EnumPrinters(flags):
+            name = str(item[2])
             driver = port = ''
             try:
                 handle = win32print.OpenPrinter(name)

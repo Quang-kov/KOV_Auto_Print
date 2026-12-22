@@ -349,6 +349,7 @@ class UniversalEngineTest(unittest.TestCase):
         self.bundle = bundle
 
     def _install(self, target, **extra):
+        extra.setdefault('printers', [])
         with patch.object(self.sdi, 'has_admin_rights', return_value=True), \
                 patch.object(self.sdi, 'get_system_driver_dir',
                              return_value=str(Path(self.tmp.name) / 'x64')):
@@ -485,7 +486,7 @@ class UniversalEngineTest(unittest.TestCase):
             installed, reason, detail = self.sdi.silent_install_device(
                 {"device_id": "usb_vid1fc9_pid2016", "display_name": "KiotViet KV804",
                  "category": "thermal_receipt", "connection": "USB"},
-                source_dir=self.bundle, is_admin=True)
+                printers=[], source_dir=self.bundle, is_admin=True)
         self.assertFalse(installed)
         self.assertTrue(reason.startswith('ADD_DRIVER_FAILED'))
         self.assertNotIn('Traceback', detail)

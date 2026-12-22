@@ -213,8 +213,8 @@ def scan_windows_printers():
         return devices
     try:
         flags = win32print.PRINTER_ENUM_LOCAL | win32print.PRINTER_ENUM_CONNECTIONS
-        for _, _, name in win32print.EnumPrinters(flags):
-            name = str(name)
+        for item in win32print.EnumPrinters(flags):
+            name = str(item[2])
             driver = ''
             port = ''
             offline = False
@@ -289,8 +289,8 @@ def scan_com_ports():
     try:
         import win32print
         flags = win32print.PRINTER_ENUM_LOCAL | win32print.PRINTER_ENUM_CONNECTIONS
-        for _, _, name in win32print.EnumPrinters(flags):
-            pass  # queues already covered by scan_windows_printers
+        for item in win32print.EnumPrinters(flags):
+            _ = item[2]  # queues already covered by scan_windows_printers
     except Exception:
         pass
     try:

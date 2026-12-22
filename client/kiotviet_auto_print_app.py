@@ -25,7 +25,7 @@ from printer_support.receipt_fix import (
 )
 from printer_support import client_driver_install, silent_driver_install
 
-APP_VERSION = "2.6.0"
+APP_VERSION = "2.7.0"
 
 # Windows printing & spooler API imports
 try:
