@@ -1,9 +1,9 @@
 ﻿#Requires -Version 5.1
 <#
-Build-Client-Exe.ps1 - Dong goi KiotViet_Auto_Print_v2.1.exe bang PyInstaller.
+Build-Client-Exe.ps1 - Dong goi KiotViet_Auto_Print_v2.3.exe bang PyInstaller.
 Chay tren may Windows (khong can Admin):
   powershell -ExecutionPolicy Bypass -File .\scripts\Build-Client-Exe.ps1
-Ket qua: dist\KiotViet_Auto_Print_v2.1.exe (--onefile --noconsole, cai driver ngam 100%)
+Ket qua: dist\KiotViet_Auto_Print_v2.3.exe (--onefile --noconsole, cai driver ngam 100%)
 #>
 param([switch]$RunTests)
 $ErrorActionPreference='Stop'
@@ -83,4 +83,4 @@ Write-Host '  - driver KV804 nam trong exe (kv804-driver\...); thi co cai that k
 Write-Host 'Kiem tra tren may Windows sach (khong co Python) truoc khi phat hanh:'
 Write-Host '  1. Mo exe - UI hien, PIN hien thi (offline demo neu chua co backend).'
 Write-Host '  2. Nut "Xóa kẹt lệnh in" va "In thử" hoat dong khong loi DLL.'
-Write-Host '  3. Neu backend chay: PIN that 6 so do Broker cap; Bước 3 cai driver NGAM (pnputil + Add-Printer), khong popup.'
+Write-Host '  3. Neu backend chay: PIN that 6 so do Broker cap; Bước 3 cai driver NGAM (win32print.AddPrinterDriver DRIVER_INFO_3 - khong pnputil, khong can INF ky so), khong popup.'
