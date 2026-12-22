@@ -600,18 +600,18 @@ def _add_printer_driver_exw(driver_dir, info=None, library=None):
         return False, 'ADD_DRIVER_FAILED', getattr(ctypes, 'get_last_error', lambda: 0)()
 
 
-def add_driver_via_api(driver_dir, win32print_module=None, info=None):
+def add_driver_via_api(driver_dir, win32print_module=None, info=None, library=None):
     """Register a driver through winspool AddPrinterDriverExW (v2.4).
 
     NOTE: pywin32 has no win32print.AddPrinterDriver (real-Windows finding,
     v2.3 test) — the call goes to AddPrinterDriverExW via ctypes instead.
     `win32print_module` remains accepted for compatibility with earlier
     injectable tests, but is never used to register the driver; when a test
-    needs to fake the API it passes `info` already built or patches
+    needs to fake the API it passes `library`, `info` already built, or patches
     _add_printer_driver_exw. Returns (ok, step); raises nothing.
     """
     del win32print_module  # unused by design (v2.4): see _add_printer_driver_exw
-    ok, step, last_error = _add_printer_driver_exw(driver_dir, info=info)
+    ok, step, last_error = _add_printer_driver_exw(driver_dir, info=info, library=library)
     if not ok and last_error:
         # Diagnostic only: no raw error text ever reaches the customer UI.
         return ok, f'{step}(winerror={last_error})'
