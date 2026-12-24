@@ -26,7 +26,7 @@ from printer_support.receipt_fix import (
 )
 from printer_support import client_driver_install, silent_driver_install
 
-APP_VERSION = "3.0.0"
+APP_VERSION = "3.1.0"
 
 # Windows printing & spooler API imports
 try:
@@ -35,7 +35,7 @@ try:
 except ImportError:
     WIN32_AVAILABLE = False
 
-DEFAULT_BACKEND_URL = "https://print-support.kovtech.workers.dev"
+DEFAULT_BACKEND_URL = "https://kov-autoprint-api.onrender.com"
 # Build-time override: Build-Client-Exe.ps1 injects via --backend-url; a
 # backend_url.txt next to the exe wins over the compiled default, and the
 # per-user config file wins over both. The customer never types a URL.
@@ -95,7 +95,7 @@ class BackendClient:
                    "machine": machine or os.environ.get("COMPUTERNAME", "")}
         if detected_devices is not None:
             payload["detected_devices"] = detected_devices
-        data = self._post("/api/client/register", payload)
+        data = self._post("/api/client/register", payload, timeout=55)
         self.client_id = data["client_id"]
         self.pin = data["pin"]
         self.session_code = data.get("support_session_code")
