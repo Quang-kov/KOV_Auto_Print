@@ -53,8 +53,8 @@ def main():
 
     app = build_app(service, token)
     host = os.environ.get("KOV_HOST", "0.0.0.0")
-    port = int(os.environ.get("KOV_PORT", "8790"))
-    print(f"[KOV Ubuntu Broker] Listening on http://{host}:{port} | DB={db_path} | multi_client=ON")
+    port = int(os.environ.get("PORT") or os.environ.get("KOV_PORT") or "8790")
+    print(f"[KOV Cloud Broker] Listening on http://{host}:{port} | DB={db_path} | multi_client=ON")
     uvicorn.run(app, host=host, port=port, log_level="info")
 
 

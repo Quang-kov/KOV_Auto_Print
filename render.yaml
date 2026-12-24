@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: kov-autoprint-api
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements-cloud.txt
+    startCommand: python deploy/ubuntu/run_ubuntu_broker.py
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
+      - key: KOV_MULTI_CLIENT
+        value: "1"
+      - key: KOV_DATA_DIR
+        value: /tmp/kov-autoprint-data
+      - key: KOV_MCP_TOKEN
+        sync: false
