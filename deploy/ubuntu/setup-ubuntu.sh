@@ -21,7 +21,7 @@ apt-get install -y -qq python3-venv python3-pip >/dev/null
 
 python3 -m venv "$APP_DIR/.venv-ubuntu"
 "$APP_DIR/.venv-ubuntu/bin/pip" install --upgrade pip -q
-"$APP_DIR/.venv-ubuntu/bin/pip" install -q uvicorn starlette "mcp>=1.2.0,<2.0.0" pydantic pydantic-settings httpx
+"$APP_DIR/.venv-ubuntu/bin/pip" install -q uvicorn starlette "mcp>=1.2.0,<2.0.0" pydantic pydantic-settings httpx cryptography
 
 echo "==> 2. Tao thu muc du lieu & file .env..."
 mkdir -p "$DATA_DIR"
